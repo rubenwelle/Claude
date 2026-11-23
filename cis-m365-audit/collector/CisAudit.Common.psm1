@@ -25,7 +25,7 @@ function Get-CisAuditCertificate {
     <# Haalt het certificaat (met privésleutel) op uit de certificaatopslag (thumbprint) of uit een PFX-bestand. #>
     param([Parameter(Mandatory)] $Config, [string] $Password)
     if ($Config.certificatePath) {
-        $pw = if ($Password) { $Password } else { Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText }
+        $pw = if ($Password) { $Password } else { if ($env:CIS_CERT_PASSWORD) { $env:CIS_CERT_PASSWORD } else { Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText } }
         return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
             (Resolve-Path $Config.certificatePath).Path, $pw,
             [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)

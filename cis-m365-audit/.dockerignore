@@ -1,0 +1,11 @@
+data/
+runs/
+out/
+config/tenants/*.json
+deploy/.env
+deploy/secrets/
+**/__pycache__/
+*.pfx
+*.key
+.pytest_cache/
+tests/

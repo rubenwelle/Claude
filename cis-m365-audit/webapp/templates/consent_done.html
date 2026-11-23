@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Toestemming · CIS M365 audit{% endblock %}
+{% block content %}
+<section class="card narrow">
+{% if ok %}
+  <h1>Bedankt, de toestemming is gegeven</h1>
+  <p>Er is nog één stap: ken in Microsoft Entra de rol <strong>Global Reader</strong> toe aan de enterprise app <em>CIS Audit</em>:</p>
+  <ol>
+    <li>Ga naar <a href="https://entra.microsoft.com/#view/Microsoft_AAD_IAM/RoleMenuBlade/~/RoleMembers/objectId/{{ global_reader }}">Entra &gt; Rollen en beheerders &gt; Global Reader</a>.</li>
+    <li>Kies <em>Toewijzingen toevoegen</em>, zoek <em>CIS Audit</em> en voeg toe. Gebruikt u PIM, kies dan <em>Actief</em>.</li>
+  </ol>
+  <p>Meer is niet nodig. De auditor controleert daarna of alles goed staat.</p>
+{% else %}
+  <h1>Toestemming niet gelukt</h1>
+  <p class="alert">{{ error }}</p>
+  <p>Probeer de link opnieuw, of neem contact op met de auditor.</p>
+{% endif %}
+</section>
+{% endblock %}

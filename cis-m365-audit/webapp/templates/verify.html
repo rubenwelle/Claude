@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<a class="muted" href="/audits/{{ a.id }}">{{ c.name }}, audit {{ a.created_at|local }}</a>
+<h1>Bewijs controleren</h1>
+{% if problems %}
+<p class="alert">Integriteitscontrole mislukt:</p>
+<ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+{% else %}
+<p class="okmsg">Alle bestanden komen overeen met het manifest (SHA-256).</p>
+<p><a href="/audits/{{ a.id }}/files/manifest.json">manifest.json</a> · <a href="/audits/{{ a.id }}/files/manifest.sha256">manifest.sha256</a></p>
+{% endif %}
+{% endblock %}

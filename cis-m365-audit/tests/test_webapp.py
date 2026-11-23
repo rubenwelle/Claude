@@ -1,0 +1,220 @@
+"""Tests van de webapp met SQLite en een gesimuleerde collector (kopie van de voorbeeldrun)."""
+import json
+import re
+import shutil
+from pathlib import Path
+
+import pytest
+
+fastapi = pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient  # noqa: E402
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample-run"
+TENANT = "00000000-0000-0000-0000-000000000000"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("CIS_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("CIS_DATABASE_URL", f"sqlite:///{tmp_path / 'data' / 'test.db'}")
+    monkeypatch.setenv("CIS_APP_ID", "11111111-1111-1111-1111-111111111111")
+    monkeypatch.setenv("CIS_CERT_PATH", str(tmp_path / "cert.pfx"))
+    (tmp_path / "cert.pfx").write_bytes(b"test")
+    monkeypatch.setenv("CIS_BASE_URL", "https://audit.example.nl")
+    monkeypatch.setenv("CIS_AUTH_MODES", "local,entra")
+    monkeypatch.setenv("CIS_SSO_TENANT_ID", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+    monkeypatch.setenv("CIS_SSO_CLIENT_ID", "sso-client")
+    monkeypatch.setenv("CIS_SSO_CLIENT_SECRET", "geheim")
+    from webapp import config, db, security
+    security._failures.clear()
+    config.reset_settings()
+    db.reset_engine()
+    from webapp.db import SessionLocal, User
+    from webapp.security import hash_password
+    s = SessionLocal()
+    s.add(User(username="auditor", display_name="A. Auditor", password_hash=hash_password("een-lang-wachtwoord"), is_admin=True))
+    s.commit()
+    s.close()
+
+    def fake_collector(args, on_output):
+        if "Invoke-CisCollection.ps1" in args[5]:
+            out = Path(args[args.index("-OutputRoot") + 1])
+            cfg = json.loads(Path(args[args.index("-ConfigPath") + 1]).read_text())
+            assert cfg["certificatePath"].endswith("cert.pfx") and cfg["tenantId"] == TENANT
+            shutil.copytree(FIXTURE, out / "contoso_20261123-090000")
+            for p in (out / "contoso_20261123-090000").glob("results"):
+                shutil.rmtree(p)
+            on_output("Gegevens opgehaald")
+            return 0
+        out = Path(args[args.index("-OutFile") + 1])
+        out.write_text(json.dumps({"results": [
+            {"Onderdeel": "Microsoft Graph", "Controle": "Directory.Read.All", "Status": "OK", "Toelichting": "", "Controls": ""},
+            {"Onderdeel": "Entra-rol", "Controle": "Global Reader", "Status": "ONTBREEKT", "Toelichting": "Niet toegekend", "Controls": "8.x"}]}))
+        return 1
+
+    from webapp import jobs
+    monkeypatch.setattr(jobs, "run_process", fake_collector)
+    from webapp.main import app
+    yield TestClient(app, base_url="https://audit.example.nl")
+    db.reset_engine()
+    config.reset_settings()
+
+
+def csrf_of(html: str) -> str:
+    return re.search(r'name="csrf" value="([^"]+)"', html).group(1)
+
+
+def login(c):
+    r = c.post("/login", data={"username": "auditor", "password": "een-lang-wachtwoord"}, follow_redirects=False)
+    assert r.status_code == 303
+    return csrf_of(c.get("/").text)
+
+
+def new_customer(c, csrf):
+    r = c.post("/customers", data={"name": "Contoso BV", "tenant_domain": "contoso.onmicrosoft.com", "tenant_id": TENANT,
+                                   "levels": ["L1", "L2"], "license_profile": "E5", "csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303, r.text
+    return int(r.headers["location"].rsplit("/", 1)[1])
+
+
+def run_queued():
+    from webapp.jobs import claim_next, run_job
+    while (jid := claim_next()) is not None:
+        run_job(jid)
+
+
+def test_requires_login(env):
+    r = env.get("/", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
+    assert env.get("/healthz").text == "ok"
+
+
+def test_wrong_password_and_lockout(env):
+    for _ in range(5):
+        r = env.post("/login", data={"username": "auditor", "password": "fout"})
+        assert "Onjuiste" in r.text
+    r = env.post("/login", data={"username": "auditor", "password": "een-lang-wachtwoord"})
+    assert "Te veel mislukte pogingen" in r.text
+
+
+def test_csrf_required(env):
+    login(env)
+    r = env.post("/customers", data={"name": "X", "tenant_domain": "x.onmicrosoft.com", "tenant_id": TENANT, "csrf": "fout"})
+    assert r.status_code == 400
+
+
+def test_full_flow(env):
+    csrf = login(env)
+    cid = new_customer(env, csrf)
+    page = env.get(f"/customers/{cid}").text
+    assert "adminconsent?client_id=11111111" in page and "redirect_uri=https%3A%2F%2Faudit.example.nl%2Fconsent%2Fcallback" in page
+
+    # toestemming: de beheerder van de klant komt terug op de callback
+    state = re.search(r"state=([^\"&]+)", page).group(1)
+    from urllib.parse import unquote
+    r = env.get("/consent/callback", params={"admin_consent": "True", "tenant": TENANT, "state": unquote(state)})
+    assert "toestemming is gegeven" in r.text
+    r = env.get("/consent/callback", params={"admin_consent": "True", "tenant": "11111111-0000-0000-0000-000000000000",
+                                             "state": unquote(state)})
+    assert "andere tenant" in r.text
+
+    # pre-flight
+    r = env.post(f"/customers/{cid}/preflight", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303
+    run_queued()
+    page = env.get(f"/customers/{cid}").text
+    assert "Er ontbreekt iets" in page and "Niet toegekend" in page
+
+    # audit
+    r = env.post(f"/customers/{cid}/audits", data={"csrf": csrf}, follow_redirects=False)
+    job_url = r.headers["location"]
+    assert env.post(f"/customers/{cid}/audits", data={"csrf": csrf}).status_code == 409  # al een taak bezig
+    run_queued()
+    assert "Klaar: 161 controls" in env.get(job_url).text
+    from webapp.db import Audit, SessionLocal
+    s = SessionLocal()
+    audit = s.query(Audit).one()
+    aid = audit.id
+    assert audit.status == "ready" and audit.summary["overall"]["total"] == 161
+    run = json.loads((Path(audit.run_dir) / "run.json").read_text())
+    assert run["operator"] == "A. Auditor"
+    s.close()
+
+    page = env.get(f"/audits/{aid}").text
+    assert "Microsoft 365 admin center" in page and 'id="c-1.1.1"' in page
+    assert "161 van 161" in page
+    assert "4 van 161" not in env.get(f"/audits/{aid}", params={"status": "FAIL", "section": "1"}).text
+
+    # beoordelen
+    r = env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Voldoet niet", "risk": "Hoog", "comment": "Jan is synced",
+                                                       "csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303
+    review_file = Path(audit.run_dir) / "review" / "review.json"
+    rv = json.loads(review_file.read_text())
+    assert rv["items"]["1.1.1"]["reviewer"] == "A. Auditor"
+    assert env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Onzin", "csrf": csrf}).status_code == 400
+
+    # definitief kan nog niet
+    assert env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}).status_code == 409
+    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf}, follow_redirects=False)
+    assert "_CONCEPT.docx" in r.headers["location"]
+    assert env.get(r.headers["location"]).status_code == 200
+
+    env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf})
+    rv = json.loads(review_file.read_text())
+    open_ids = rv["unreviewed"]
+    assert "1.1.3" in rv["items"] and open_ids
+    for cid_ in open_ids:
+        env.post(f"/audits/{aid}/review/{cid_}", data={"verdict": "Deels", "csrf": csrf})
+    r = env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303 and "_CONCEPT" not in r.headers["location"]
+    assert env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Voldoet", "csrf": csrf}).status_code == 409
+
+    assert "komen overeen met het manifest" in env.get(f"/audits/{aid}/verify").text
+    assert env.get(f"/audits/{aid}/files/..%2F..%2F..%2Fsecret.key").status_code == 404
+    assert env.get(f"/audits/{aid}/files/../../secret.key").status_code in (404, 422)
+    assert env.get(f"/audits/{aid}/files/evidence/1.1.1.json").json()["control"]["id"] == "1.1.1"
+
+    # overzicht en logboek
+    assert "Contoso BV" in env.get("/").text
+    log = env.get("/log").text
+    assert "review.saved" in log and "report.final" in log and "consent.granted" in log
+
+
+def test_sso_login(env, monkeypatch):
+    import base64
+
+    import httpx
+
+    from webapp import entra
+
+    r = env.get("/login/entra", follow_redirects=False)
+    assert r.headers["location"].startswith("https://login.microsoftonline.com/aaaaaaaa-")
+    state = re.search(r"state=([^&]+)", r.headers["location"]).group(1)
+    nonce = entra.unsign(env.cookies.get("cis_sso"))["n"]
+
+    def idtoken(upn):
+        body = {"tid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "aud": "sso-client", "nonce": nonce,
+                "preferred_username": upn, "name": "Piet"}
+        p = base64.urlsafe_b64encode(json.dumps(body).encode()).decode().rstrip("=")
+        return f"x.{p}.y"
+
+    upn = {"v": "onbekend@bureau.nl"}
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"id_token": idtoken(upn["v"])}))
+    real = httpx.Client
+    monkeypatch.setattr(entra.httpx, "Client", lambda **kw: real(transport=transport))
+    r = env.get("/login/entra/callback", params={"code": "abc", "state": state})
+    assert "heeft geen toegang" in r.text
+
+    upn["v"] = "auditor"
+    r = env.get("/login/entra/callback", params={"code": "abc", "state": state}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "Klanten" in env.get("/").text
+
+
+def test_user_management(env):
+    csrf = login(env)
+    r = env.post("/users", data={"username": "nieuw@bureau.nl", "display_name": "Nieuw", "password": "kort", "csrf": csrf})
+    assert "minimaal 12" in r.text
+    env.post("/users", data={"username": "sso@bureau.nl", "display_name": "SSO", "password": "", "csrf": csrf})
+    assert "alleen Microsoft" in env.get("/users").text

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} · CIS M365 audit{% endblock %}
+{% block head %}{% if running %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
+{% block content %}
+<div class="head">
+  <div><a class="muted" href="/">Klanten</a><h1>{{ c.name }}</h1><p class="muted">{{ c.tenant_domain }} · {{ c.tenant_id }} · {{ c.levels|join(', ') }} · {{ c.license_profile }}{% if c.fabric %} · Fabric{% endif %}</p></div>
+  <a class="button" href="/customers/{{ c.id }}/edit">Bewerken</a>
+</div>
+
+<section class="card">
+  <h2>Toegang</h2>
+  <ol class="steps">
+    <li class="{{ 'done' if c.consent_at else '' }}">
+      <strong>Toestemming door de klant</strong>
+      {% if c.consent_at %}<span class="tag ok">Gegeven {{ c.consent_at|local }}</span>{% endif %}
+      {% if consent_url %}
+      <p>Stuur deze link naar een Global Administrator van de klant. Na inloggen geeft die met één klik toestemming voor alle leesrechten van de audit-app. De link is 30 dagen geldig.</p>
+      <div class="copy"><input readonly value="{{ consent_url }}" id="consent"><button type="button" data-copy="consent">Kopiëren</button></div>
+      {% else %}<p class="alert">CIS_APP_ID is niet ingesteld op de server.</p>{% endif %}
+    </li>
+    <li>
+      <strong>Rol Global Reader toekennen</strong>
+      <p>De beheerder van de klant kent in Entra (Rollen en beheerders &gt; Global Reader &gt; Toewijzingen toevoegen) de rol toe aan de enterprise app <em>CIS Audit</em>{% if app_id %} (app-ID <code>{{ app_id }}</code>){% endif %}. Bij PIM: kies <em>Actief</em>, niet <em>In aanmerking komend</em>.</p>
+    </li>
+    {% if c.fabric %}
+    <li><strong>Fabric (optioneel)</strong>
+      <p>Zet de enterprise app in een beveiligingsgroep en zet in het Fabric-beheerportaal <em>Service principals can access read-only admin APIs</em> aan voor die groep. Geef de app geen Power BI-rechten.</p></li>
+    {% endif %}
+    <li class="{{ 'done' if c.preflight and c.preflight.ok else '' }}">
+      <strong>Controleren (pre-flight)</strong>
+      {% if c.preflight_at %}<span class="tag {{ 'ok' if c.preflight.ok else 'bad' }}">{{ 'Alles aanwezig' if c.preflight.ok else 'Er ontbreekt iets' }} · {{ c.preflight_at|local }}</span>{% endif %}
+      <form method="post" action="/customers/{{ c.id }}/preflight" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button {% if running %}disabled{% endif %}>Toegang controleren</button></form>
+      {% if missing %}
+      <table class="list compact"><thead><tr><th>Onderdeel</th><th>Wat</th><th>Toelichting</th><th>Raakt</th></tr></thead><tbody>
+      {% for r in missing %}<tr><td>{{ r.Onderdeel }}</td><td>{{ r.Controle }}</td><td>{{ r.Toelichting }}</td><td class="muted">{{ r.Controls }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% endif %}
+      {% if c.preflight %}<details><summary>Alle resultaten</summary>
+      <table class="list compact"><tbody>{% for r in c.preflight.results %}<tr><td><span class="tag {{ {'OK':'ok','ONTBREEKT':'bad','WAARSCHUWING':'warn'}.get(r.Status,'') }}">{{ r.Status }}</span></td><td>{{ r.Onderdeel }}</td><td>{{ r.Controle }}</td><td class="muted">{{ r.Toelichting }}</td></tr>{% endfor %}</tbody></table>
+      </details>{% endif %}
+    </li>
+  </ol>
+</section>
+
+<section class="card">
+  <div class="head"><h2>Audits</h2>
+    <form method="post" action="/customers/{{ c.id }}/audits" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {% if running %}disabled{% endif %}>Audit starten</button></form>
+  </div>
+  {% if not audits %}<p class="muted">Nog geen audits.</p>{% else %}
+  <table class="list">
+    <thead><tr><th>Datum</th><th>Status</th><th>Score</th><th>Voldoet</th><th>Voldoet niet</th><th>Handmatig</th><th>Fout</th><th>Beoordeeld</th><th>Gestart door</th></tr></thead>
+    <tbody>
+    {% for x in audits %}{% set a = x.a %}{% set s = a.summary.overall if a.summary else None %}
+    <tr>
+      <td><a href="/audits/{{ a.id }}">{{ a.created_at|local }}</a></td>
+      <td>{% if a.status == 'ready' %}{% if a.final_report_at %}<span class="tag ok">Definitief</span>{% else %}<span class="tag info">Beoordelen</span>{% endif %}{% elif a.status == 'failed' %}<span class="tag bad" title="{{ a.error }}">Mislukt</span>{% else %}<span class="tag info">Bezig</span>{% endif %}</td>
+      <td>{% if s %}<span class="score">{{ s.compliancePct }}%</span>{% endif %}</td>
+      <td>{{ s.pass if s }}</td><td>{{ s.fail if s }}</td><td>{{ s.manual if s }}</td><td>{{ s.error if s }}</td>
+      <td>{% if x.progress %}{{ x.progress.done }}/{{ x.progress.total }}{% endif %}</td>
+      <td class="muted">{{ a.created_by }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+
+{% if jobs %}
+<section class="card">
+  <h2>Recente taken</h2>
+  <table class="list compact"><tbody>
+  {% for j in jobs %}<tr><td><a href="/jobs/{{ j.id }}">{{ 'Audit' if j.kind == 'audit' else 'Pre-flight' }} #{{ j.id }}</a></td><td>{{ j.created_at|local }}</td><td><span class="tag {{ {'done':'ok','failed':'bad'}.get(j.status,'info') }}">{{ j.status }}</span></td><td class="muted">{{ j.created_by }}</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endif %}
+
+<section class="card danger">
+  <h2>Na de audit</h2>
+  <p>Vraag de klant de enterprise app <em>CIS Audit</em> te verwijderen (Entra &gt; Enterprise-applicaties &gt; CIS Audit &gt; Eigenschappen &gt; Verwijderen). Daarmee vervallen alle rechten en de rol. Markeer het hier zodra dat gebeurd is.</p>
+  {% if c.access_revoked_at %}<span class="tag">Toegang ingetrokken {{ c.access_revoked_at|local }}</span>{% else %}
+  <form method="post" action="/customers/{{ c.id }}/revoke" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Toegang is ingetrokken</button></form>{% endif %}
+</section>
+{% if c.notes or c.contact %}<section class="card"><h2>Notities</h2>{% if c.contact %}<p>Contact: {{ c.contact }}</p>{% endif %}<p class="pre">{{ c.notes }}</p></section>{% endif %}
+{% endblock %}

@@ -12,6 +12,24 @@ met Excel-bijlage maakt.
                     DNS) → raw/*.json        control + SHA-256         → review-import         beoordeeld is)
 ```
 
+## Webapp
+
+Naast de opdrachtregel is er een webapp (map `webapp/`) die op één Linux-VM draait met Docker
+Compose: klanten aanmaken, de klant toestemming laten geven via een link (één app-registratie voor
+alle klanten), toegang controleren, audits starten, bevindingen per klant en per onderdeel bekijken,
+beoordelen in de browser en het Word- en Excel-rapport downloaden. Inloggen met gebruikersnaam en
+wachtwoord, en optioneel met Microsoft (Entra ID SSO).
+
+Installatie en werkwijze: [`docs/webapp-installatie.md`](docs/webapp-installatie.md).
+Lokaal uitproberen (zonder PowerShell kun je wel klanten aanmaken en bestaande runs bekijken):
+
+```bash
+pip install -e ".[web,dev]"
+python -m webapp create-user ruben --admin --name "Ruben"
+CIS_APP_ID=<app-id> python -m webapp serve      # http://localhost:8000
+python -m webapp worker                          # in een tweede terminal, voor audits
+```
+
 ## Inhoud
 
 | Map / bestand | Wat |
@@ -23,6 +41,8 @@ met Excel-bijlage maakt.
 | `setup/Test-CisAuditAccess.ps1` | Pre-flight: controleert rechten, admin consent, rol en certificaat vóór een run |
 | `setup/New-CisAuditApp.ps1` | Alternatief: maakt de app-registratie met een script (samen met een beheerder van de klant) |
 | `setup/Remove-CisAuditApp.ps1` | Trekt de toegang na de audit weer in |
+| `webapp/` | Webapp (FastAPI) en worker; `deploy/` bevat Docker Compose, Caddy en installatiescripts |
+| `setup/New-CisAuditMultiTenantApp.ps1` | Maakt de ene app-registratie voor de webapp (en optioneel de SSO-app) in jullie eigen tenant |
 | `catalog/parameters.yaml` | Instelbare normen en drempels (bijlagetypen, levensduur, Fabric-instellingen) |
 | `collector/Invoke-CisCollection.ps1` | Haalt de configuratie op en schrijft `raw/<dataset>.json` per onderdeel |
 | `Start-CisAudit.ps1` | Alles in één keer: ophalen, toetsen, beoordelingsbestand klaarzetten |

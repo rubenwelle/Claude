@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block head %}{% if active %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
+{% block content %}
+<a class="muted" href="/customers/{{ job.customer_id }}">{{ job.customer.name }}</a>
+<h1>{{ 'Audit' if job.kind == 'audit' else 'Pre-flight' }} #{{ job.id }}
+  <span class="tag {{ {'done':'ok','failed':'bad'}.get(job.status,'info') }}">{{ {'queued':'In de wachtrij','claimed':'Start','running':'Bezig','done':'Klaar','failed':'Mislukt'}[job.status] }}</span></h1>
+<p class="muted">Gestart door {{ job.created_by }} op {{ job.created_at|local }}{% if job.finished_at %}, klaar om {{ job.finished_at|local("%H:%M") }}{% endif %}</p>
+{% if job.status == 'done' and job.audit_id %}<p><a class="button primary" href="/audits/{{ job.audit_id }}">Bevindingen bekijken</a></p>{% endif %}
+{% if job.status == 'done' and job.kind == 'preflight' %}<p><a class="button primary" href="/customers/{{ job.customer_id }}">Resultaat bekijken</a></p>{% endif %}
+<pre class="log">{{ job.log or 'Wachten op de worker…' }}</pre>
+{% endblock %}

@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ c.name }} audit {{ a.created_at|local("%d-%m-%Y") }}{% endblock %}
+{% block content %}
+{% set o = doc.summary.overall %}
+<div class="head">
+  <div><a class="muted" href="/customers/{{ c.id }}">{{ c.name }}</a>
+    <h1>Audit {{ a.created_at|local }}</h1>
+    <p class="muted">{{ doc.benchmark.name }} v{{ doc.benchmark.version }} · {{ doc.levels|join(', ') }} · gestart door {{ a.created_by }}</p></div>
+  <div class="actions">
+    {% if not a.final_report_at %}
+    <form method="post" action="/audits/{{ a.id }}/report" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Conceptrapport</button></form>
+    <form method="post" action="/audits/{{ a.id }}/report" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="final" value="1"><button class="primary" {% if unreviewed %}disabled title="Nog {{ unreviewed }} controls te beoordelen"{% endif %}>Definitief rapport</button></form>
+    {% else %}<span class="tag ok">Definitief {{ a.final_report_at|local }}</span>{% endif %}
+    <a class="button" href="/audits/{{ a.id }}/verify">Bewijs controleren</a>
+  </div>
+</div>
+
+<section class="tiles">
+  <div class="tile"><span class="big">{{ o.compliancePct }}%</span><span>score</span></div>
+  <div class="tile pass"><span class="big">{{ o.pass }}</span><span>voldoet</span></div>
+  <div class="tile fail"><span class="big">{{ o.fail }}</span><span>voldoet niet</span></div>
+  <div class="tile manual"><span class="big">{{ o.manual }}</span><span>handmatig</span></div>
+  <div class="tile error"><span class="big">{{ o.error }}</span><span>gegevens ontbreken</span></div>
+  <div class="tile"><span class="big">{{ total - unreviewed }}/{{ total }}</span><span>beoordeeld</span></div>
+  {% if prev %}<div class="tile"><span class="big"><span class="up">▲{{ changes.better }}</span> <span class="down">▼{{ changes.worse }}</span></span><span>t.o.v. <a href="/audits/{{ prev.id }}">{{ prev.created_at|local("%d-%m-%Y") }}</a></span></div>{% endif %}
+</section>
+
+{% if reports %}<p class="muted">Rapporten: {% for r in reports %}<a href="/audits/{{ a.id }}/files/report/{{ r }}">{{ r }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+{% if errors %}<details class="card"><summary>{{ errors|length }} onderdeel/onderdelen niet opgehaald</summary>
+  <ul>{% for e in errors %}<li><strong>{{ e.dataset }}</strong>: {{ e.error }}</li>{% endfor %}</ul></details>{% endif %}
+
+<form method="get" class="filters">
+  <select name="status"><option value="">Alle statussen</option>{% for k, v in STATUS_NL.items() %}<option value="{{ k }}" {% if filters.status == k %}selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  <select name="section"><option value="">Alle onderdelen</option>{% for k, g in groups.items() %}<option value="{{ k }}" {% if filters.section == k %}selected{% endif %}>{{ k }}. {{ g.name }}</option>{% endfor %}</select>
+  <select name="risk"><option value="">Elk risico</option>{% for r in IMPACTS %}<option {% if filters.risk == r %}selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+  <label class="check"><input type="checkbox" name="open" value="1" {% if filters.open %}checked{% endif %}> alleen nog te beoordelen</label>
+  <input name="q" placeholder="Zoek op id of titel" value="{{ filters.q }}">
+  <button>Filter</button> <a href="/audits/{{ a.id }}">Wissen</a>
+  <span class="muted">{{ shown }} van {{ total }}</span>
+</form>
+{% if not a.final_report_at and unreviewed %}
+<form method="post" action="/audits/{{ a.id }}/accept-suggestions" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <button data-confirm="Voor alle nog open controls met status Voldoet of N.v.t. het voorstel overnemen, op jouw naam?">Voorstel overnemen voor alle 'Voldoet' en 'N.v.t.'</button></form>
+{% endif %}
+
+{% set back = '/audits/' ~ a.id ~ '?' ~ ('status=' ~ filters.status ~ '&section=' ~ filters.section ~ '&risk=' ~ filters.risk ~ '&open=' ~ filters.open ~ '&q=' ~ filters.q) %}
+{% for key, g in groups.items() %}{% if g['items'] %}
+<section class="group">
+  <h2>{{ key }}. {{ g.name }} <span class="muted small">{{ g.summary.compliancePct }}% · {{ g.summary.pass }} voldoet · {{ g.summary.fail }} voldoet niet · {{ g.summary.manual }} handmatig · {{ g.summary.error }} fout</span></h2>
+  {% for i in g['items'] %}
+  <details class="finding s-{{ i.status }}" id="c-{{ i.id }}">
+    <summary>
+      <span class="id">{{ i.id }}</span>
+      <span class="title">{{ i.title_nl or i.title }}</span>
+      <span class="tag st-{{ i.status }}">{{ STATUS_NL[i.status] }}</span>
+      {% if i.change == 'better' %}<span class="up" title="Was {{ STATUS_NL[i.prevStatus] }}">▲</span>{% elif i.change == 'worse' %}<span class="down" title="Was {{ STATUS_NL[i.prevStatus] }}">▼</span>{% endif %}
+      <span class="risk r-{{ i.finalRisk }}">{{ i.finalRisk }}</span>
+      <span class="lvl">{{ i.level }}</span>
+      {% if i.verdict %}<span class="tag verdict">{{ i.verdict }}</span>{% else %}<span class="tag open">open</span>{% endif %}
+    </summary>
+    <div class="body">
+      <p><strong>{{ i.summary }}</strong></p>
+      <p class="muted">{{ i.title }}</p>
+      {% if i.expected %}<p><span class="label">Verwacht</span> {{ i.expected }}</p>{% endif %}
+      {% if i.actual is not none and i.status != 'MANUAL' %}<details><summary>Aangetroffen</summary><pre>{{ i.actual|tojson_pretty }}</pre></details>{% endif %}
+      {% if i.rationale %}<p><span class="label">Waarom</span> {{ i.rationale }}</p>{% endif %}
+      {% if i.advice %}<p><span class="label">Advies</span> {{ i.advice }}</p>{% endif %}
+      {% if i.manualInstructions and i.status in ('MANUAL', 'ERROR') %}<p><span class="label">Handmatig controleren</span> {{ i.manualInstructions }}</p>{% endif %}
+      <p class="muted small">Bewijs: <a href="/audits/{{ a.id }}/files/{{ i.evidenceFile }}">{{ i.evidenceFile }}</a> · SHA-256 {{ i.evidenceSha256[:16] }}…
+        {% for d in i.datasets %} · <a href="/audits/{{ a.id }}/files/{{ d.file }}">{{ d.name }}</a>{% endfor %}</p>
+      {% if a.final_report_at %}
+        {% if i.verdict %}<p><span class="label">Oordeel</span> {{ i.verdict }} · risico {{ i.finalRisk }} · {{ i.reviewer }}{% if i.auditorComment %}<br>{{ i.auditorComment }}{% endif %}</p>{% endif %}
+      {% else %}
+      <form method="post" action="/audits/{{ a.id }}/review/{{ i.id }}" class="review">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ back }}">
+        <label>Eindoordeel <select name="verdict"><option value="">— nog niet —</option>{% for v in VERDICTS %}<option {% if (i.verdict or '') == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+        <label>Risico <select name="risk"><option value="">automatisch ({{ i.risk }})</option>{% for r in IMPACTS + ['-'] %}<option {% if i.verdict and i.finalRisk == r and i.finalRisk != i.risk %}selected{% endif %}>{{ r }}</option>{% endfor %}</select></label>
+        <label class="grow">Toelichting <input name="comment" value="{{ i.auditorComment }}"></label>
+        <button class="primary">Opslaan</button>
+        {% if i.suggest and not i.verdict %}<span class="muted small">Voorstel: {{ i.suggest }}</span>{% endif %}
+        {% if i.reviewer %}<span class="muted small">{{ i.reviewer }}</span>{% endif %}
+      </form>
+      {% endif %}
+    </div>
+  </details>
+  {% endfor %}
+</section>
+{% endif %}{% endfor %}
+{% endblock %}

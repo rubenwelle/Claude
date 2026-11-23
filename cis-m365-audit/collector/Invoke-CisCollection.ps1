@@ -62,6 +62,10 @@ function Save-Dataset {
     $log.Add($entry)
 }
 
+if (-not $CertificatePassword -and $env:CIS_CERT_PASSWORD) { $CertificatePassword = $env:CIS_CERT_PASSWORD }
+if ($cfg.certificatePath -and -not $CertificatePassword) {
+    $CertificatePassword = Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText
+}
 $cert = Get-CisAuditCertificate -Config $cfg -Password $CertificatePassword
 
 # Graph-aanroep met paginering; retourneert altijd een array of één object
