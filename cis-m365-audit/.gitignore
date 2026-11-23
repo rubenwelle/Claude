@@ -12,3 +12,5 @@ preflight*.json
 data/
 deploy/.env
 deploy/secrets/
+deploy/.env.local
+deploy/local-cert/

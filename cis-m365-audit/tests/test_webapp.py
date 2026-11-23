@@ -218,3 +218,22 @@ def test_user_management(env):
     assert "minimaal 12" in r.text
     env.post("/users", data={"username": "sso@bureau.nl", "display_name": "SSO", "password": "", "csrf": csrf})
     assert "alleen Microsoft" in env.get("/users").text
+
+
+def test_demo_data(env):
+    from webapp.demo import load_demo
+    out = load_demo()
+    assert any("twee audits" in line for line in out)
+    assert load_demo() == ["Democlient bestaat al; niets toegevoegd"]
+    csrf = login(env)
+    page = env.get("/customers/1").text
+    assert "democlient met voorbeelddata" in page
+    r = env.post("/customers/1/audits", data={"csrf": csrf})
+    assert r.status_code == 400 and "democlient" in r.text and "<html" in r.text
+    audits = env.get("/").text
+    assert "Contoso BV (demo)" in audits
+    from webapp.db import Audit, SessionLocal
+    s = SessionLocal()
+    newest = max(s.query(Audit).all(), key=lambda a: a.created_at)
+    s.close()
+    assert "▲2" in env.get(f"/audits/{newest.id}").text   # verbeterd t.o.v. de vorige audit

@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -e ".[web]"
 COPY catalog ./catalog
 COPY collector ./collector
 COPY setup ./setup
+COPY tests/fixtures/sample-run ./tests/fixtures/sample-run
 
 RUN useradd --create-home --uid 1000 cis && mkdir -p /data && chown cis /data
 USER cis

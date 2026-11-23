@@ -8,7 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi import Depends, FastAPI, Form, Request
+from starlette.exceptions import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -63,6 +64,17 @@ def get_db():
 
 class LoginRequired(Exception):
     pass
+
+
+@app.exception_handler(HTTPException)
+async def _http_error(request: Request, exc: HTTPException):
+    """Fouten als nette pagina in plaats van JSON."""
+    titles = {400: "Dat lukt niet", 403: "Geen toegang", 404: "Niet gevonden", 409: "Dat kan nu niet"}
+    resp = templates.TemplateResponse(request, "error.html", {
+        "user": None, "csrf": "", "title": titles.get(exc.status_code, "Er ging iets mis"),
+        "message": exc.detail if exc.status_code != 404 or exc.detail != "Not Found" else "Deze pagina bestaat niet.",
+        "back": request.headers.get("referer", "/")}, status_code=exc.status_code)
+    return resp
 
 
 @app.exception_handler(LoginRequired)
@@ -291,7 +303,7 @@ def customer_view(request: Request, cid: int, sess=Depends(current), db=Depends(
     audits = [{"a": a, "progress": _progress(a) if a.status == "ready" else None} for a in c.audits]
     return render(request, "customer.html", c=c, jobs=jobs, audits=audits, missing=missing,
                   consent_url=entra.consent_url(c.id, c.tenant_id) if settings().app_id else "",
-                  app_id=settings().app_id, global_reader=GLOBAL_READER,
+                  app_id=settings().app_id, global_reader=GLOBAL_READER, demo=c.slug.startswith("contoso-demo"),
                   running=any(j.status in ("queued", "claimed", "running") for j in jobs))
 
 
@@ -324,8 +336,10 @@ def customer_revoke(cid: int, csrf: str = Form(""), sess=Depends(current), db=De
 
 
 def _queue(db, sess, c: Customer, kind: str) -> Job:
+    if c.slug.startswith("contoso-demo"):
+        raise HTTPException(400, "Dit is een democlient met voorbeelddata; daarvoor kun je geen audit of pre-flight starten.")
     if not settings().app_id:
-        raise HTTPException(400, "CIS_APP_ID is niet ingesteld op de server")
+        raise HTTPException(400, "De app-registratie is nog niet ingesteld (CIS_APP_ID ontbreekt). Zie docs/webapp-installatie.md, stap 3.")
     busy = db.scalars(select(Job).where(Job.customer_id == c.id, Job.status.in_(["queued", "claimed", "running"]))).first()
     if busy:
         raise HTTPException(409, "Er loopt al een taak voor deze klant")

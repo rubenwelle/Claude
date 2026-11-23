@@ -2,6 +2,9 @@
 {% block title %}{{ c.name }} · CIS M365 audit{% endblock %}
 {% block head %}{% if running %}<meta http-equiv="refresh" content="10">{% endif %}{% endblock %}
 {% block content %}
+{% set blocked = demo or not app_id %}
+{% if demo %}<p class="alert">Dit is een democlient met voorbeelddata. Bekijken, beoordelen en rapporten maken werkt; audits en pre-flight starten niet.</p>
+{% elif not app_id %}<p class="alert">De app-registratie is nog niet ingesteld (CIS_APP_ID). Audits en pre-flight starten kan pas daarna; zie docs/webapp-installatie.md.</p>{% endif %}
 <div class="head">
   <div><a class="muted" href="/">Klanten</a><h1>{{ c.name }}</h1><p class="muted">{{ c.tenant_domain }} · {{ c.tenant_id }} · {{ c.levels|join(', ') }} · {{ c.license_profile }}{% if c.fabric %} · Fabric{% endif %}</p></div>
   <a class="button" href="/customers/{{ c.id }}/edit">Bewerken</a>
@@ -29,7 +32,7 @@
     <li class="{{ 'done' if c.preflight and c.preflight.ok else '' }}">
       <strong>Controleren (pre-flight)</strong>
       {% if c.preflight_at %}<span class="tag {{ 'ok' if c.preflight.ok else 'bad' }}">{{ 'Alles aanwezig' if c.preflight.ok else 'Er ontbreekt iets' }} · {{ c.preflight_at|local }}</span>{% endif %}
-      <form method="post" action="/customers/{{ c.id }}/preflight" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button {% if running %}disabled{% endif %}>Toegang controleren</button></form>
+      <form method="post" action="/customers/{{ c.id }}/preflight" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button {% if running or blocked %}disabled{% endif %}>Toegang controleren</button></form>
       {% if missing %}
       <table class="list compact"><thead><tr><th>Onderdeel</th><th>Wat</th><th>Toelichting</th><th>Raakt</th></tr></thead><tbody>
       {% for r in missing %}<tr><td>{{ r.Onderdeel }}</td><td>{{ r.Controle }}</td><td>{{ r.Toelichting }}</td><td class="muted">{{ r.Controls }}</td></tr>{% endfor %}
@@ -44,7 +47,7 @@
 
 <section class="card">
   <div class="head"><h2>Audits</h2>
-    <form method="post" action="/customers/{{ c.id }}/audits" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {% if running %}disabled{% endif %}>Audit starten</button></form>
+    <form method="post" action="/customers/{{ c.id }}/audits" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {% if running or blocked %}disabled{% endif %}>Audit starten</button></form>
   </div>
   {% if not audits %}<p class="muted">Nog geen audits.</p>{% else %}
   <table class="list">
