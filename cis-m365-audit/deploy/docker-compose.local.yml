@@ -2,7 +2,7 @@
 #   cd deploy
 #   docker compose -f docker-compose.local.yml up -d --build
 #   docker compose -f docker-compose.local.yml exec web python -m webapp demo
-#   open http://localhost:8000
+#   open http://localhost:8001   (andere poort: CIS_LOCAL_PORT=8002 voor docker compose zetten)
 # Echte audits: zet CIS_APP_ID in deploy/.env.local en het certificaat in deploy/local-cert/ (zie docs/webapp-lokaal-testen.md).
 # Vereist Docker Compose 2.24 of nieuwer (Docker Desktop is dat al).
 name: cis-audit-local
@@ -13,7 +13,7 @@ x-app: &app
     - path: .env.local
       required: false
   environment: &env
-    CIS_BASE_URL: http://localhost:8000
+    CIS_BASE_URL: http://localhost:${CIS_LOCAL_PORT:-8001}
     CIS_DATABASE_URL: postgresql+psycopg://cis:cis-local@db:5432/cis
     CIS_CERT_PATH: /certs/cis-audit.pfx
     CIS_CERT_PASSWORD_FILE: /certs/cis_cert_password
@@ -34,7 +34,7 @@ services:
 
   web:
     <<: *app
-    ports: ["127.0.0.1:8000:8000"]
+    ports: ["127.0.0.1:${CIS_LOCAL_PORT:-8001}:8000"]
 
   worker:
     <<: *app
