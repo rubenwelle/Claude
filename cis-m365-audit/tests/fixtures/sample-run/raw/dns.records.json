@@ -1,0 +1,24 @@
+{
+  "dataset": "dns.records",
+  "source": "Resolve-DnsName TXT <domein> en _dmarc.<domein>",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "contoso.nl": {
+      "txt": [
+        "v=spf1 include:spf.protection.outlook.com -all",
+        "MS=ms123"
+      ],
+      "dmarc": [
+        "v=DMARC1; p=reject; rua=mailto:dmarc@contoso.nl"
+      ]
+    },
+    "contoso-marketing.nl": {
+      "txt": [
+        "v=spf1 include:spf.protection.outlook.com include:mailchimp.com ~all"
+      ],
+      "dmarc": [
+        "v=DMARC1; p=none"
+      ]
+    }
+  }
+}

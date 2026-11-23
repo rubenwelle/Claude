@@ -1,0 +1,8 @@
+{
+  "dataset": "exo.adminAuditLogConfig",
+  "source": "Get-AdminAuditLogConfig",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "UnifiedAuditLogIngestionEnabled": true
+  }
+}

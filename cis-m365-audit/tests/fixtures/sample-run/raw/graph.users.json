@@ -1,0 +1,47 @@
+{
+  "dataset": "graph.users",
+  "source": "GET /v1.0/users",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "admin@contoso.onmicrosoft.com",
+      "userPrincipalName": "admin@contoso.onmicrosoft.com",
+      "onPremisesSyncEnabled": false,
+      "accountEnabled": true,
+      "userType": "Member"
+    },
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "breakglass@contoso.onmicrosoft.com",
+      "userPrincipalName": "breakglass@contoso.onmicrosoft.com",
+      "onPremisesSyncEnabled": false,
+      "accountEnabled": true,
+      "userType": "Member"
+    },
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "jan@contoso.nl",
+      "userPrincipalName": "jan@contoso.nl",
+      "onPremisesSyncEnabled": true,
+      "accountEnabled": true,
+      "userType": "Member"
+    },
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "sm-1",
+      "userPrincipalName": "info@contoso.nl",
+      "onPremisesSyncEnabled": false,
+      "accountEnabled": true,
+      "userType": "Member"
+    },
+    {
+      "@odata.type": "#microsoft.graph.user",
+      "id": "sm-2",
+      "userPrincipalName": "sales@contoso.nl",
+      "onPremisesSyncEnabled": false,
+      "accountEnabled": false,
+      "userType": "Member"
+    }
+  ]
+}

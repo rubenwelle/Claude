@@ -1,0 +1,15 @@
+{
+  "dataset": "exo.dkimSigningConfig",
+  "source": "Get-DkimSigningConfig",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Domain": "contoso.nl",
+      "Enabled": true
+    },
+    {
+      "Domain": "contoso-marketing.nl",
+      "Enabled": false
+    }
+  ]
+}

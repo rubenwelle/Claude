@@ -1,0 +1,10 @@
+{
+  "dataset": "exo.organizationConfig",
+  "source": "Get-OrganizationConfig",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "CustomerLockBoxEnabled": false,
+    "AuditDisabled": false,
+    "OAuth2ClientProfileEnabled": true
+  }
+}

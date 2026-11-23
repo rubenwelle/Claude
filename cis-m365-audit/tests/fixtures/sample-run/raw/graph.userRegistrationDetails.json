@@ -1,0 +1,27 @@
+{
+  "dataset": "graph.userRegistrationDetails",
+  "source": "GET /v1.0/reports/authenticationMethods/userRegistrationDetails",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "userPrincipalName": "admin@contoso.onmicrosoft.com",
+      "userType": "member",
+      "isMfaCapable": true
+    },
+    {
+      "userPrincipalName": "jan@contoso.nl",
+      "userType": "member",
+      "isMfaCapable": true
+    },
+    {
+      "userPrincipalName": "piet@contoso.nl",
+      "userType": "member",
+      "isMfaCapable": false
+    },
+    {
+      "userPrincipalName": "gast_ext#EXT#@contoso.onmicrosoft.com",
+      "userType": "guest",
+      "isMfaCapable": false
+    }
+  ]
+}

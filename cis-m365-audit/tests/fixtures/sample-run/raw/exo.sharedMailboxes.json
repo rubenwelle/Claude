@@ -1,0 +1,17 @@
+{
+  "dataset": "exo.sharedMailboxes",
+  "source": "Get-EXOMailbox -RecipientTypeDetails SharedMailbox",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "UserPrincipalName": "info@contoso.nl",
+      "PrimarySmtpAddress": "info@contoso.nl",
+      "ExternalDirectoryObjectId": "sm-1"
+    },
+    {
+      "UserPrincipalName": "sales@contoso.nl",
+      "PrimarySmtpAddress": "sales@contoso.nl",
+      "ExternalDirectoryObjectId": "sm-2"
+    }
+  ]
+}

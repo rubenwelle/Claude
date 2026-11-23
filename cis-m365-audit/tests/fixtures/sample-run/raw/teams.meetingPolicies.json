@@ -1,0 +1,12 @@
+{
+  "dataset": "teams.meetingPolicies",
+  "source": "Get-CsTeamsMeetingPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Identity": "Global",
+      "AllowAnonymousUsersToJoinMeeting": true,
+      "AutoAdmittedUsers": "EveryoneInCompanyExcludingGuests"
+    }
+  ]
+}

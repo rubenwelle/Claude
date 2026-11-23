@@ -1,0 +1,70 @@
+"""Gerichte tests van checklogica met minimale data."""
+import json
+
+import pytest
+
+from cisaudit.checks import REGISTRY
+from cisaudit.rawdata import MissingDataset, RawData
+
+
+def make_raw(tmp_path, **datasets):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    for name, data in datasets.items():
+        (raw / f"{name.replace('__', '.')}.json").write_text(json.dumps({"dataset": name, "data": data}))
+    return RawData(raw)
+
+
+def ca(**kw):
+    p = {"displayName": "p", "state": "enabled",
+         "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                        "clientAppTypes": ["all"]},
+         "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}}
+    p.update(kw)
+    return p
+
+
+def test_mfa_or_with_compliant_device_is_not_mfa(tmp_path):
+    raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
+        ca(grantControls={"operator": "OR", "builtInControls": ["mfa", "compliantDevice"]})])
+    assert REGISTRY["5.2.2.2"](raw).status == "FAIL"
+
+
+def test_mfa_auth_strength_counts(tmp_path):
+    raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
+        ca(grantControls={"operator": "OR", "builtInControls": [], "authenticationStrength": {"id": "x"}})])
+    assert REGISTRY["5.2.2.2"](raw).status == "PASS"
+    assert REGISTRY["5.2.2.1"](raw).status == "PASS"  # alle gebruikers dekt ook alle beheerrollen
+
+
+def test_single_object_from_powershell_is_list(tmp_path):
+    raw = make_raw(tmp_path, exo__owaMailboxPolicies={"Identity": "Default", "AdditionalStorageProvidersAvailable": False})
+    assert REGISTRY["6.5.3"](raw).status == "PASS"
+
+
+def test_missing_dataset_raises(tmp_path):
+    raw = make_raw(tmp_path)
+    with pytest.raises(MissingDataset):
+        REGISTRY["3.1.1"](raw)
+
+
+@pytest.mark.parametrize("n,status", [(1, "FAIL"), (2, "PASS"), (4, "PASS"), (5, "FAIL")])
+def test_global_admin_count(tmp_path, n, status):
+    members = [{"id": str(i), "userPrincipalName": f"a{i}@x"} for i in range(n)]
+    raw = make_raw(tmp_path, graph__privilegedRoleMembers=[
+        {"roleTemplateId": "62e90394-69f5-4237-9190-012177145e10", "members": members}])
+    assert REGISTRY["1.1.3"](raw).status == status
+
+
+def test_dmarc_quarantine_passes(tmp_path):
+    raw = make_raw(tmp_path,
+                   graph__domains=[{"id": "x.nl", "isVerified": True, "supportedServices": ["Email"]}],
+                   dns__records={"x.nl": {"dmarc": ["v=DMARC1; p=quarantine; rua=mailto:a@x.nl"]}})
+    assert REGISTRY["2.1.10"](raw).status == "PASS"
+
+
+def test_forwarding_rule_detected(tmp_path):
+    raw = make_raw(tmp_path,
+                   exo__hostedOutboundSpamFilterPolicies=[{"Identity": "Default", "AutoForwardingMode": "Off"}],
+                   exo__transportRules=[{"Name": "fwd", "State": "Enabled", "RedirectMessageTo": ["x@gmail.com"]}])
+    assert REGISTRY["6.2.1"](raw).status == "FAIL"

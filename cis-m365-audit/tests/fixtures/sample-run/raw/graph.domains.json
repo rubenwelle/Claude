@@ -1,0 +1,35 @@
+{
+  "dataset": "graph.domains",
+  "source": "GET /v1.0/domains",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "id": "contoso.onmicrosoft.com",
+      "isVerified": true,
+      "isDefault": false,
+      "supportedServices": [
+        "Email"
+      ],
+      "passwordValidityPeriodInDays": 2147483647
+    },
+    {
+      "id": "contoso.nl",
+      "isVerified": true,
+      "isDefault": true,
+      "supportedServices": [
+        "Email",
+        "OfficeCommunicationsOnline"
+      ],
+      "passwordValidityPeriodInDays": 2147483647
+    },
+    {
+      "id": "contoso-marketing.nl",
+      "isVerified": true,
+      "isDefault": false,
+      "supportedServices": [
+        "Email"
+      ],
+      "passwordValidityPeriodInDays": 90
+    }
+  ]
+}
