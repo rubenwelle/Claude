@@ -1,0 +1,131 @@
+{
+  "datasets": [
+    {
+      "dataset": "graph.privilegedRoleMembers",
+      "source": "GET /v1.0/directoryRoles?$expand=members",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.users",
+      "source": "GET /v1.0/users",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.domains",
+      "source": "GET /v1.0/domains",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.conditionalAccessPolicies",
+      "source": "GET /v1.0/identity/conditionalAccess/policies",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.authorizationPolicy",
+      "source": "GET /v1.0/policies/authorizationPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.userRegistrationDetails",
+      "source": "GET /v1.0/reports/authenticationMethods/userRegistrationDetails",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.sharepointSettings",
+      "source": "GET /v1.0/admin/sharepoint/settings",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.organizationConfig",
+      "source": "Get-OrganizationConfig",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.adminAuditLogConfig",
+      "source": "Get-AdminAuditLogConfig",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.sharedMailboxes",
+      "source": "Get-EXOMailbox -RecipientTypeDetails SharedMailbox",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.malwareFilterPolicies",
+      "source": "Get-MalwareFilterPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.dkimSigningConfig",
+      "source": "Get-DkimSigningConfig",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.hostedOutboundSpamFilterPolicies",
+      "source": "Get-HostedOutboundSpamFilterPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.transportRules",
+      "source": "Get-TransportRule",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.owaMailboxPolicies",
+      "source": "Get-OwaMailboxPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "dns.records",
+      "source": "Resolve-DnsName TXT <domein> en _dmarc.<domein>",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "teams.meetingPolicies",
+      "source": "Get-CsTeamsMeetingPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "teams.federationConfiguration",
+      "source": "Get-CsTenantFederationConfiguration",
+      "success": false,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 30000,
+      "error": "Connect-MicrosoftTeams: rol ontbreekt voor de app-registratie"
+    }
+  ]
+}

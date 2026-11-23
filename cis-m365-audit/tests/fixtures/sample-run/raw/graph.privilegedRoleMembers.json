@@ -1,0 +1,43 @@
+{
+  "dataset": "graph.privilegedRoleMembers",
+  "source": "GET /v1.0/directoryRoles?$expand=members",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "roleTemplateId": "62e90394-69f5-4237-9190-012177145e10",
+      "roleDisplayName": "Global Administrator",
+      "members": [
+        {
+          "@odata.type": "#microsoft.graph.user",
+          "id": "admin@contoso.onmicrosoft.com",
+          "userPrincipalName": "admin@contoso.onmicrosoft.com",
+          "onPremisesSyncEnabled": false,
+          "accountEnabled": true,
+          "userType": "Member"
+        },
+        {
+          "@odata.type": "#microsoft.graph.user",
+          "id": "breakglass@contoso.onmicrosoft.com",
+          "userPrincipalName": "breakglass@contoso.onmicrosoft.com",
+          "onPremisesSyncEnabled": false,
+          "accountEnabled": true,
+          "userType": "Member"
+        }
+      ]
+    },
+    {
+      "roleTemplateId": "29232cdf-9323-42fd-ade2-1d097af3e4de",
+      "roleDisplayName": "Exchange Administrator",
+      "members": [
+        {
+          "@odata.type": "#microsoft.graph.user",
+          "id": "jan@contoso.nl",
+          "userPrincipalName": "jan@contoso.nl",
+          "onPremisesSyncEnabled": true,
+          "accountEnabled": true,
+          "userType": "Member"
+        }
+      ]
+    }
+  ]
+}

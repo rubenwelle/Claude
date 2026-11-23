@@ -1,0 +1,432 @@
+# CIS Microsoft 365 Foundations Benchmark - controlcatalogus
+#
+# Dit bestand is de enige plek waar controls, niveaus, risico en adviesteksten
+# staan. De checklogica zit in cisaudit/checks/ en wordt aan een control
+# gekoppeld via het id.
+#
+# Versie: CIS M365 Foundations v7.0.0 (uitgebracht mei 2026), L1 en L2.
+# LET OP: de nummering en titels zijn nagelopen tegen openbare samenvattingen van
+# v7.0.0, niet tegen de gelicentieerde CIS-PDF zelf. Controleer ze daartegen en
+# pas ze hier aan. Een nieuwe CIS-versie = nieuwe catalogus-versie.
+#
+# Velden:
+#   id           CIS-nummer
+#   title        originele CIS-titel (Engels)
+#   title_nl     korte Nederlandse titel voor de rapportage
+#   section      sectie in het rapport
+#   level        L1 of L2
+#   profile      E3 of E5 (minimale licentie)
+#   automated    true = er is een check; false = handmatige control
+#   impact       Hoog / Midden / Laag (risico bij een afwijking)
+#   datasets     ruwe datasets die de check gebruikt (uit de collector)
+#   rationale_nl waarom deze control ertoe doet
+#   remediation_nl advies bij een afwijking
+#   manual_nl    instructie voor de auditor bij handmatige controls
+
+benchmark:
+  name: CIS Microsoft 365 Foundations Benchmark
+  version: "7.0.0"
+  catalog_version: "2026.11-2"
+
+sections:
+  "1": Microsoft 365 admin center
+  "2": Microsoft 365 Defender
+  "3": Microsoft Purview
+  "5": Microsoft Entra ID
+  "6": Exchange Online
+  "7": SharePoint en OneDrive
+  "8": Microsoft Teams
+
+controls:
+  # ---------------------------------------------------------------- 1. Admin center
+  - id: "1.1.1"
+    title: Ensure Administrative accounts are cloud-only
+    title_nl: Beheeraccounts zijn cloud-only
+    section: "1"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.privilegedRoleMembers, graph.users]
+    rationale_nl: >-
+      Gesynchroniseerde beheeraccounts maken het mogelijk dat een compromittering
+      van de on-premises AD direct leidt tot beheerrechten in Microsoft 365.
+    remediation_nl: >-
+      Maak aparte cloud-only beheeraccounts aan (bijv. admin@tenant.onmicrosoft.com)
+      en verwijder beheerrollen van gesynchroniseerde accounts.
+
+  - id: "1.1.3"
+    title: Ensure that between two and four global admins are designated
+    title_nl: Twee tot vier Global Administrators
+    section: "1"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.privilegedRoleMembers]
+    rationale_nl: >-
+      Met één Global Administrator is er geen terugvaloptie; met meer dan vier
+      neemt het aanvalsoppervlak onnodig toe.
+    remediation_nl: >-
+      Zorg voor minimaal twee en maximaal vier Global Administrators. Gebruik voor
+      dagelijks beheer rollen met minder rechten.
+
+  - id: "1.2.2"
+    title: Ensure sign-in to shared mailboxes is blocked
+    title_nl: Aanmelden op gedeelde mailboxen is geblokkeerd
+    section: "1"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [exo.sharedMailboxes, graph.users]
+    rationale_nl: >-
+      Gedeelde mailboxen hebben een gebruikersobject met een wachtwoord. Als
+      aanmelden mogelijk is, kan het account direct worden misbruikt.
+    remediation_nl: >-
+      Zet 'Sign-in blocked' aan (accountEnabled = false) voor alle gebruikersobjecten
+      van gedeelde mailboxen.
+
+  - id: "1.3.1"
+    title: Ensure the 'Password expiration policy' is set to 'Set passwords to never expire (recommended)'
+    title_nl: Wachtwoorden verlopen niet (in combinatie met MFA)
+    section: "1"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Laag
+    datasets: [graph.domains]
+    rationale_nl: >-
+      Periodiek wijzigen leidt tot voorspelbare wachtwoorden. Moderne richtlijnen
+      (NIST, Microsoft) adviseren geen verloop in combinatie met MFA.
+    remediation_nl: >-
+      Stel per domein het wachtwoordbeleid in op 'nooit verlopen'
+      (passwordValidityPeriodInDays = 2147483647).
+
+  - id: "1.3.6"
+    title: Ensure the customer lockbox feature is enabled
+    title_nl: Customer Lockbox is ingeschakeld
+    section: "1"
+    level: L2
+    profile: E5
+    automated: true
+    impact: Laag
+    datasets: [exo.organizationConfig]
+    rationale_nl: >-
+      Met Customer Lockbox moet de organisatie expliciet toestemming geven
+      voordat Microsoft-engineers bij klantdata kunnen.
+    remediation_nl: Schakel Customer Lockbox in via Instellingen > Organisatieprofiel > Beveiliging en privacy.
+
+  # ---------------------------------------------------------------- 2. Defender
+  - id: "2.1.2"
+    title: Ensure the Common Attachment Types Filter is enabled
+    title_nl: Filter voor gevaarlijke bijlagetypen is ingeschakeld
+    section: "2"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [exo.malwareFilterPolicies]
+    rationale_nl: >-
+      Het blokkeren van uitvoerbare bijlagetypen voorkomt een veelgebruikte
+      route voor malware.
+    remediation_nl: Zet EnableFileFilter aan in het (standaard) anti-malwarebeleid.
+
+  - id: "2.1.9"
+    title: Ensure that DKIM is enabled for all Exchange Online Domains
+    title_nl: DKIM is ingeschakeld voor alle maildomeinen
+    section: "2"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [exo.dkimSigningConfig, graph.domains]
+    rationale_nl: >-
+      DKIM ondertekent uitgaande mail, zodat ontvangers kunnen vaststellen dat de
+      mail echt van het domein komt.
+    remediation_nl: Publiceer de DKIM CNAME-records en schakel DKIM-ondertekening in per domein.
+
+  - id: "2.1.8"
+    title: Ensure that SPF records are published for all Exchange Domains
+    title_nl: SPF-record gepubliceerd voor alle maildomeinen
+    section: "2"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [dns.records, graph.domains]
+    rationale_nl: SPF beperkt welke servers namens het domein mogen mailen en helpt tegen spoofing.
+    remediation_nl: Publiceer per domein een TXT-record met 'v=spf1 include:spf.protection.outlook.com -all' (aangevuld met eigen verzenders).
+
+  - id: "2.1.10"
+    title: Ensure DMARC Records for all Exchange Online domains are published
+    title_nl: DMARC-record gepubliceerd voor alle maildomeinen
+    section: "2"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [dns.records, graph.domains]
+    rationale_nl: DMARC bepaalt wat ontvangers doen met mail die SPF/DKIM niet doorstaat en levert rapportages op.
+    remediation_nl: Publiceer '_dmarc.<domein>' met minimaal p=quarantine (bij voorkeur p=reject) en een rua-adres.
+
+  # ---------------------------------------------------------------- 3. Purview
+  - id: "3.1.1"
+    title: Ensure Microsoft 365 audit log search is Enabled
+    title_nl: Unified audit log is ingeschakeld
+    section: "3"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [exo.adminAuditLogConfig]
+    rationale_nl: Zonder audit log is incidentonderzoek vrijwel onmogelijk.
+    remediation_nl: "Set-AdminAuditLogConfig -UnifiedAuditLogIngestionEnabled $true"
+
+  - id: "3.2.1"
+    title: Ensure DLP policies are enabled
+    title_nl: DLP-beleid is ingeschakeld
+    section: "3"
+    level: L1
+    profile: E3
+    automated: false
+    impact: Midden
+    datasets: []
+    rationale_nl: DLP voorkomt dat gevoelige informatie onbedoeld de organisatie verlaat.
+    remediation_nl: Richt DLP-beleid in voor de gevoelige informatietypen die voor de klant relevant zijn.
+    manual_nl: >-
+      Open Purview > Data loss prevention > Policies. Controleer dat er minimaal
+      één actief beleid (niet in testmodus) is voor Exchange, SharePoint, OneDrive
+      en Teams. Maak een screenshot van het overzicht als bewijs.
+
+  # ---------------------------------------------------------------- 5. Entra ID
+  - id: "5.1.2.3"
+    title: Ensure 'Restrict non-admin users from creating tenants' is set to 'Yes'
+    title_nl: Gebruikers kunnen geen tenants aanmaken
+    section: "5"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [graph.authorizationPolicy]
+    rationale_nl: Voorkomt schaduw-tenants buiten het zicht en beheer van IT.
+    remediation_nl: Zet in Entra ID > Gebruikersinstellingen 'Restrict non-admin users from creating tenants' op Ja.
+
+  - id: "5.1.5.1"
+    title: Ensure user consent to apps accessing company data on their behalf is not allowed
+    title_nl: Gebruikers kunnen zelf geen toestemming geven aan apps
+    section: "5"
+    level: L2
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.authorizationPolicy]
+    rationale_nl: Illegitieme consent-grants (OAuth-phishing) zijn een veelgebruikte aanvalsroute.
+    remediation_nl: Zet 'User consent for applications' op 'Do not allow user consent' en richt een admin-consentworkflow in.
+
+  - id: "5.2.2.1"
+    title: Ensure multifactor authentication is enabled for all users in administrative roles
+    title_nl: MFA verplicht voor beheerrollen (Conditional Access)
+    section: "5"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.conditionalAccessPolicies]
+    rationale_nl: Beheeraccounts zonder MFA zijn het belangrijkste doelwit bij een aanval op de tenant.
+    remediation_nl: Maak een Conditional Access-beleid dat MFA afdwingt voor alle beheerrollen, voor alle cloud-apps.
+
+  - id: "5.2.2.2"
+    title: Ensure multifactor authentication is enabled for all users
+    title_nl: MFA verplicht voor alle gebruikers (Conditional Access)
+    section: "5"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.conditionalAccessPolicies]
+    rationale_nl: MFA blokkeert het overgrote deel van de aanvallen op basis van gestolen wachtwoorden.
+    remediation_nl: Maak een Conditional Access-beleid dat MFA afdwingt voor alle gebruikers en alle cloud-apps (met uitzondering van break-glass-accounts).
+
+  - id: "5.2.2.3"
+    title: Enable Conditional Access policies to block legacy authentication
+    title_nl: Legacy authenticatie is geblokkeerd
+    section: "5"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.conditionalAccessPolicies]
+    rationale_nl: Legacy protocollen ondersteunen geen MFA en worden veel gebruikt voor password spraying.
+    remediation_nl: Maak een Conditional Access-beleid dat de client app-types 'Exchange ActiveSync' en 'Other clients' blokkeert voor alle gebruikers.
+
+  - id: "5.2.3.4"
+    title: Ensure all member users are 'MFA capable'
+    title_nl: Alle gebruikers hebben een MFA-methode geregistreerd
+    section: "5"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.userRegistrationDetails]
+    rationale_nl: Een MFA-beleid is pas effectief als gebruikers ook een sterke methode hebben geregistreerd.
+    remediation_nl: Laat ontbrekende gebruikers MFA registreren (registratiecampagne) en controleer dit periodiek.
+
+  - id: "5.3.1"
+    title: Ensure 'Privileged Identity Management' is used to manage roles
+    title_nl: Beheerrollen worden via PIM toegekend
+    section: "5"
+    level: L2
+    profile: E5
+    automated: false
+    impact: Midden
+    datasets: []
+    rationale_nl: Met PIM zijn beheerrechten alleen tijdelijk en na goedkeuring actief.
+    remediation_nl: Zet permanente toewijzingen van beheerrollen om naar 'eligible' via PIM.
+    manual_nl: >-
+      Open Entra ID > Identity Governance > Privileged Identity Management > Microsoft
+      Entra roles > Assignments. Controleer dat er (behalve break-glass) geen
+      'Active permanent'-toewijzingen zijn voor bevoorrechte rollen.
+
+  # ---------------------------------------------------------------- 6. Exchange
+  - id: "6.1.1"
+    title: Ensure 'AuditDisabled' organizationally is set to 'False'
+    title_nl: Mailbox-auditing staat organisatiebreed aan
+    section: "6"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [exo.organizationConfig]
+    rationale_nl: Mailbox-auditing legt toegang tot mailboxen vast; nodig voor onderzoek na een BEC-incident.
+    remediation_nl: "Set-OrganizationConfig -AuditDisabled $false"
+
+  - id: "6.2.1"
+    title: Ensure all forms of mail forwarding are blocked and/or disabled
+    title_nl: Automatisch doorsturen naar externe adressen is geblokkeerd
+    section: "6"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [exo.hostedOutboundSpamFilterPolicies, exo.transportRules]
+    rationale_nl: Aanvallers stellen vaak doorstuurregels in om ongemerkt mail te blijven ontvangen.
+    remediation_nl: >-
+      Zet AutoForwardingMode op 'Off' in het uitgaande spambeleid en verwijder
+      transportregels die mail naar externe adressen omleiden.
+
+  - id: "6.5.1"
+    title: Ensure modern authentication for Exchange Online is enabled
+    title_nl: Moderne authenticatie voor Exchange Online staat aan
+    section: "6"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [exo.organizationConfig]
+    rationale_nl: Moderne authenticatie is voorwaarde voor MFA en Conditional Access in Outlook.
+    remediation_nl: "Set-OrganizationConfig -OAuth2ClientProfileEnabled $true"
+
+  - id: "6.5.3"
+    title: Ensure additional storage providers are restricted in Outlook on the web
+    title_nl: Externe opslagproviders in Outlook op het web zijn uitgeschakeld
+    section: "6"
+    level: L2
+    profile: E3
+    automated: true
+    impact: Laag
+    datasets: [exo.owaMailboxPolicies]
+    rationale_nl: Voorkomt dat bijlagen naar niet-goedgekeurde cloudopslag gaan.
+    remediation_nl: "Set-OwaMailboxPolicy -Identity OwaMailboxPolicy-Default -AdditionalStorageProvidersAvailable $false"
+
+  - id: "6.3.2"
+    title: Ensure the ability to add personal email accounts and calendars is disabled
+    title_nl: Persoonlijke mailaccounts en agenda's toevoegen is uitgeschakeld
+    section: "6"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [exo.owaMailboxPolicies]
+    rationale_nl: >-
+      Persoonlijke accounts in (nieuwe) Outlook maken het eenvoudig om
+      bedrijfsgegevens naar een privémailbox of -agenda te verplaatsen.
+    remediation_nl: >-
+      Set-OwaMailboxPolicy -Identity OwaMailboxPolicy-Default -PersonalAccountsEnabled $false
+      -PersonalAccountCalendarsEnabled $false
+
+  # ---------------------------------------------------------------- 7. SharePoint
+  - id: "7.2.1"
+    title: Ensure modern authentication for SharePoint applications is required
+    title_nl: Moderne authenticatie verplicht voor SharePoint
+    section: "7"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [graph.sharepointSettings]
+    rationale_nl: Legacy authenticatie omzeilt MFA en Conditional Access.
+    remediation_nl: "Set-SPOTenant -LegacyAuthProtocolsEnabled $false"
+
+  - id: "7.2.3"
+    title: Ensure external content sharing is restricted
+    title_nl: Extern delen in SharePoint is beperkt
+    section: "7"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Hoog
+    datasets: [graph.sharepointSettings]
+    rationale_nl: "'Anyone'-links maken data toegankelijk zonder authenticatie."
+    remediation_nl: >-
+      Zet extern delen op maximaal 'Nieuwe en bestaande gasten'
+      (ExternalUserSharingOnly) of strenger.
+
+  - id: "7.2.6"
+    title: Ensure SharePoint external sharing is managed through domain whitelist/blacklists
+    title_nl: Extern delen is beperkt tot toegestane domeinen
+    section: "7"
+    level: L2
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [graph.sharepointSettings]
+    rationale_nl: Beperkt extern delen tot bekende partnerdomeinen.
+    remediation_nl: Stel een lijst met toegestane domeinen in (sharingDomainRestrictionMode = allowList).
+
+  # ---------------------------------------------------------------- 8. Teams
+  - id: "8.2.1"
+    title: Ensure external domains are restricted in the Teams admin center
+    title_nl: Externe toegang in Teams is beperkt tot toegestane domeinen
+    section: "8"
+    level: L2
+    profile: E3
+    automated: true
+    impact: Midden
+    datasets: [teams.federationConfiguration]
+    rationale_nl: Open federatie maakt phishing via Teams-chat vanuit willekeurige tenants mogelijk.
+    remediation_nl: Sta externe toegang alleen toe voor specifieke domeinen (AllowedDomains = lijst).
+
+  - id: "8.5.1"
+    title: Ensure anonymous users can't join a meeting
+    title_nl: Anonieme gebruikers kunnen niet deelnemen aan vergaderingen
+    section: "8"
+    level: L2
+    profile: E3
+    automated: true
+    impact: Laag
+    datasets: [teams.meetingPolicies]
+    rationale_nl: Voorkomt dat onbekenden zonder identificatie vergaderingen bijwonen.
+    remediation_nl: "Set-CsTeamsMeetingPolicy -Identity Global -AllowAnonymousUsersToJoinMeeting $false"
+
+  - id: "8.5.3"
+    title: Ensure only people in my org can bypass the lobby
+    title_nl: Alleen interne deelnemers slaan de lobby over
+    section: "8"
+    level: L1
+    profile: E3
+    automated: true
+    impact: Laag
+    datasets: [teams.meetingPolicies]
+    rationale_nl: De organisator houdt controle over wie een vergadering binnenkomt.
+    remediation_nl: Zet 'Who can bypass the lobby' op 'People in my org' (AutoAdmittedUsers = EveryoneInCompanyExcludingGuests).

@@ -1,0 +1,13 @@
+{
+  "dataset": "exo.owaMailboxPolicies",
+  "source": "Get-OwaMailboxPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Identity": "OwaMailboxPolicy-Default",
+      "AdditionalStorageProvidersAvailable": true,
+      "PersonalAccountsEnabled": false,
+      "PersonalAccountCalendarsEnabled": false
+    }
+  ]
+}

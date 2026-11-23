@@ -1,0 +1,93 @@
+{
+  "dataset": "graph.conditionalAccessPolicies",
+  "source": "GET /v1.0/identity/conditionalAccess/policies",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "id": "ca-1",
+      "displayName": "CA001 MFA beheerders",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeRoles": [
+            "62e90394-69f5-4237-9190-012177145e10",
+            "29232cdf-9323-42fd-ade2-1d097af3e4de"
+          ],
+          "excludeUsers": [
+            "breakglass"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
+      "id": "ca-2",
+      "displayName": "CA002 MFA alle gebruikers",
+      "state": "enabledForReportingButNotEnforced",
+      "conditions": {
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "all"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
+      "id": "ca-3",
+      "displayName": "CA003 Blokkeer legacy auth",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeUsers": [
+            "All"
+          ],
+          "excludeUsers": [
+            "breakglass"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "clientAppTypes": [
+          "exchangeActiveSync",
+          "other"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "block"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from docx import Document
+from openpyxl import load_workbook
+
+from cisaudit.catalog import load_catalog
+from cisaudit.checks import REGISTRY
+from cisaudit.engine import evaluate_run
+from cisaudit.evidence import verify_manifest
+from cisaudit.report import ReportNotFinal, build_report
+from cisaudit.review import COL, export_review, import_review
+
+FIXTURE = Path(__file__).parent / "fixtures" / "sample-run"
+
+
+@pytest.fixture
+def run(tmp_path):
+    d = tmp_path / "run"
+    shutil.copytree(FIXTURE, d)
+    evaluate_run(d)
+    return d
+
+
+def statuses(run):
+    doc = json.loads((run / "results" / "findings.json").read_text())
+    return {f["id"]: f["status"] for f in doc["findings"]}
+
+
+def test_catalog_and_registry_consistent():
+    cat = load_catalog()
+    ids = {c.id for c in cat.controls}
+    assert set(REGISTRY) <= ids, f"checks zonder control: {set(REGISTRY) - ids}"
+    for c in cat.controls:
+        if c.automated:
+            assert c.id in REGISTRY, f"{c.id} staat op automated maar heeft geen check"
+
+
+def test_expected_statuses(run):
+    s = statuses(run)
+    assert s["1.1.1"] == "FAIL"      # gesynchroniseerde Exchange-admin
+    assert s["1.1.3"] == "PASS"      # 2 global admins
+    assert s["1.2.2"] == "FAIL"      # info@ kan aanmelden
+    assert s["2.1.9"] == "FAIL"      # DKIM uit op marketingdomein
+    assert s["2.1.10"] == "FAIL"     # p=none
+    assert s["5.2.2.2"] == "FAIL"    # alleen report-only beleid
+    assert s["5.2.2.3"] == "PASS"
+    assert s["5.2.3.4"] == "FAIL"    # piet zonder MFA, gast telt niet mee
+    assert s["8.2.1"] == "ERROR"     # dataset niet opgehaald
+    assert s["3.2.1"] == "MANUAL"
+    assert s["6.3.2"] == "PASS"
+
+
+def test_evidence_files_and_hashes(run):
+    doc = json.loads((run / "results" / "findings.json").read_text())
+    for f in doc["findings"]:
+        ev = json.loads((run / f["evidenceFile"]).read_text())
+        assert ev["control"]["id"] == f["id"]
+        assert ev["tenant"]["tenantDomain"] == "contoso.onmicrosoft.com"
+    f = next(x for x in doc["findings"] if x["id"] == "2.1.9")
+    assert {d["name"] for d in f["datasets"]} == {"graph.domains", "exo.dkimSigningConfig"}
+    assert verify_manifest(run) == []
+
+
+def test_tampering_detected(run):
+    p = run / "raw" / "exo.organizationConfig.json"
+    p.write_text(p.read_text().replace('"AuditDisabled": false', '"AuditDisabled": true'))
+    problems = verify_manifest(run)
+    assert any("raw/exo.organizationConfig.json" in x for x in problems)
+
+
+def _fill_review(xlsx: Path, only=None, reviewer="R. Auditor"):
+    wb = load_workbook(xlsx)
+    ws = wb["Beoordeling"]
+    for row in range(2, ws.max_row + 1):
+        cid = ws.cell(row=row, column=COL["ID"]).value
+        if only and cid not in only:
+            continue
+        suggestion = ws.cell(row=row, column=COL["Voorstel eindoordeel"]).value or "Deels"
+        ws.cell(row=row, column=COL["Eindoordeel *"]).value = suggestion
+        ws.cell(row=row, column=COL["Beoordeeld door *"]).value = reviewer
+        if cid == "8.5.1":
+            ws.cell(row=row, column=COL["Eindoordeel *"]).value = "N.v.t."
+            ws.cell(row=row, column=COL["Toelichting auditor"]).value = "Klant gebruikt geen Teams-vergaderingen extern"
+    wb.save(xlsx)
+
+
+def test_draft_report_until_reviewed(run):
+    xlsx = export_review(run)
+    _fill_review(xlsx, only={"1.1.1", "1.1.3"})
+    rv = import_review(run)
+    assert set(rv["items"]) == {"1.1.1", "1.1.3"}
+    with pytest.raises(ReportNotFinal):
+        build_report(run, final=True)
+    res = build_report(run)
+    assert res["draft"] and "_CONCEPT" in res["word"].name
+    text = "\n".join(p.text for p in Document(res["word"]).paragraphs)
+    assert "CONCEPT" in text
+
+
+def test_full_flow_final_report(run):
+    xlsx = export_review(run)
+    _fill_review(xlsx)
+    rv = import_review(run)
+    assert rv["unreviewed"] == []
+    res = build_report(run, final=True)
+    assert not res["draft"]
+    d = Document(res["word"])
+    body = "\n".join(p.text for p in d.paragraphs)
+    assert "Managementsamenvatting" in body
+    cells = [c.text for t in d.tables for r in t.rows for c in r.cells]
+    assert "Klant gebruikt geen Teams-vergaderingen extern" in cells
+    wb = load_workbook(res["excel"])
+    assert wb["Controls"].max_row == 1 + 29
+    assert verify_manifest(run) == []
+
+
+def test_review_validation(run):
+    xlsx = export_review(run)
+    wb = load_workbook(xlsx)
+    ws = wb["Beoordeling"]
+    ws.cell(row=2, column=COL["Eindoordeel *"]).value = "Voldoet"  # zonder 'Beoordeeld door'
+    wb.save(xlsx)
+    with pytest.raises(ValueError, match="Beoordeeld door"):
+        import_review(run)
+
+
+def test_levels_filter(tmp_path):
+    d = tmp_path / "run"
+    shutil.copytree(FIXTURE, d)
+    doc = evaluate_run(d, levels=["L1"])
+    assert all(f["level"] == "L1" for f in doc["findings"])
