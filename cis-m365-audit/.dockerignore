@@ -9,5 +9,5 @@ deploy/secrets/
 *.key
 .pytest_cache/
 tests/*.py
-deploy/local-cert/
-deploy/.env.local
+deploy/local/.env
+deploy/local/cert/

@@ -12,5 +12,6 @@ preflight*.json
 data/
 deploy/.env
 deploy/secrets/
-deploy/.env.local
-deploy/local-cert/
+deploy/local/.env
+deploy/local/cert/*
+!deploy/local/cert/README.md

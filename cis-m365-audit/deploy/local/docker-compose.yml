@@ -1,0 +1,46 @@
+# Lokaal testen (laptop of eigen VM), zonder Caddy, HTTPS of geheimen.
+# Vanuit deze map:
+#   docker compose up -d --build
+#   docker compose exec web python -m webapp demo
+# en open http://<ip-of-localhost>:8001. Instellingen (poort, adres, testtenant) staan in .env
+# (kopieer .env.example naar .env); zonder .env gelden de standaardwaarden hieronder.
+name: cis-audit-local
+
+x-app: &app
+  build: ../..
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    CIS_BASE_URL: ${CIS_LOCAL_BASE_URL:-http://localhost:${CIS_LOCAL_PORT:-8001}}
+    CIS_DATABASE_URL: postgresql+psycopg://cis:cis-local@db:5432/cis
+    CIS_CERT_PATH: /certs/cis-audit.pfx
+    CIS_CERT_PASSWORD_FILE: /certs/cis_cert_password
+  volumes:
+    - data:/data
+    - ./cert:/certs:ro
+  depends_on: { db: { condition: service_healthy } }
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: cis, POSTGRES_USER: cis, POSTGRES_PASSWORD: cis-local }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cis -d cis"]
+      interval: 5s
+      retries: 10
+
+  web:
+    <<: *app
+    # Standaard bereikbaar op alle netwerkkaarten (dus ook op het IP van een VM).
+    # Alleen vanaf deze computer: CIS_LOCAL_BIND=127.0.0.1 in .env.
+    ports: ["${CIS_LOCAL_BIND:-0.0.0.0}:${CIS_LOCAL_PORT:-8001}:8000"]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "webapp", "worker"]
+
+volumes:
+  pgdata:
+  data:
