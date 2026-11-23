@@ -1,5 +1,5 @@
 from ..model import failed, passed
-from . import check
+from . import check, labelled, setting_check
 
 
 @check("6.1.1")
@@ -64,3 +64,71 @@ def owa_personal_accounts(raw):
                       actual=bad, evidence={"policies": pols})
     return passed("Persoonlijke accounts en agenda's zijn uitgeschakeld", expected=expected, actual=pols,
                   evidence={"policies": pols})
+
+
+@check("6.1.3")
+def audit_bypass(raw):
+    rows = [{"Name": r.get("Name") or r.get("Identity"), "AuditBypassEnabled": r.get("AuditBypassEnabled")}
+            for r in raw.list("exo.mailboxAuditBypass")]
+    bad = [r["Name"] for r in rows if r["AuditBypassEnabled"]]
+    expected = "Geen accounts of mailboxen met AuditBypassEnabled = True"
+    if bad:
+        return failed(f"{len(bad)} account(s) uitgezonderd van mailbox-auditing", expected=expected, actual=bad, evidence={"bypass": bad})
+    return passed("Geen uitzonderingen op mailbox-auditing", expected=expected, actual=[], evidence={"bypass": []})
+
+
+@check("6.2.2")
+def transport_rule_domain_whitelist(raw):
+    rules = [{"Name": r.get("Name"), "SetSCL": r.get("SetSCL"), "SenderDomainIs": r.get("SenderDomainIs")}
+             for r in raw.list("exo.transportRules")
+             if str(r.get("SetSCL")) == "-1" and r.get("SenderDomainIs") and (r.get("State") or "Enabled") == "Enabled"]
+    expected = "Geen ingeschakelde transportregels met SetSCL -1 op basis van afzenderdomein"
+    if rules:
+        return failed(f"{len(rules)} transportregel(s) zetten domeinen op een allowlist", expected=expected, actual=rules,
+                      evidence={"rules": rules})
+    return passed("Geen transportregels die domeinen op een allowlist zetten", expected=expected, actual=[], evidence={"rules": []})
+
+
+@check("6.2.3")
+def external_sender_tag(raw):
+    return setting_check(raw, "exo.externalInOutlook", {"Enabled": True},
+                         "Externe afzenders worden gemarkeerd", "Externe afzenders worden niet gemarkeerd")
+
+
+ADDIN_ROLES = {"My Custom Apps", "My Marketplace Apps", "My ReadWriteMailbox Apps"}
+
+
+@check("6.3.1")
+def outlook_addins(raw):
+    rows = []
+    for p in raw.list("exo.roleAssignmentPolicies"):
+        roles = {str(r) for r in (p.get("AssignedRoles") or [])}
+        rows.append({"Identity": p.get("Identity"), "IsDefault": p.get("IsDefault"), "addinRoles": sorted(roles & ADDIN_ROLES)})
+    bad = [r for r in rows if r["addinRoles"]]
+    expected = "Geen roltoewijzingsbeleid met My Custom Apps, My Marketplace Apps of My ReadWriteMailbox Apps"
+    if bad:
+        return failed(f"Gebruikers kunnen invoegtoepassingen installeren via {len(bad)} beleid(sregel)s", expected=expected,
+                      actual=bad, evidence={"policies": rows})
+    return passed("Gebruikers kunnen geen Outlook-invoegtoepassingen installeren", expected=expected, actual=rows,
+                  evidence={"policies": rows})
+
+
+@check("6.5.2")
+def mailtips(raw):
+    return setting_check(raw, "exo.organizationConfig",
+                         {"MailTipsAllTipsEnabled": True, "MailTipsExternalRecipientsTipsEnabled": True,
+                          "MailTipsGroupMetricsEnabled": True,
+                          "MailTipsLargeAudienceThreshold": labelled("<= 25", lambda v: v is not None and 0 < int(v) <= 25)},
+                         "MailTips staan aan", "MailTips niet volledig ingeschakeld")
+
+
+@check("6.5.4")
+def smtp_auth_disabled(raw):
+    return setting_check(raw, "exo.transportConfig", {"SmtpClientAuthenticationDisabled": True},
+                         "SMTP AUTH is organisatiebreed uitgeschakeld", "SMTP AUTH staat aan")
+
+
+@check("6.5.5")
+def direct_send_rejected(raw):
+    return setting_check(raw, "exo.organizationConfig", {"RejectDirectSend": True},
+                         "Direct Send wordt geweigerd", "Direct Send wordt niet geweigerd")

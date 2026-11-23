@@ -1,5 +1,5 @@
 from ..model import failed, not_applicable, passed
-from . import check, mail_domains
+from . import check, mail_domains, setting_check
 
 
 @check("2.1.2")
@@ -83,3 +83,143 @@ def dmarc_published(raw):
                       evidence={"domains": rows})
     return passed("DMARC correct gepubliceerd voor alle maildomeinen", expected=expected, actual=rows,
                   evidence={"domains": rows})
+
+
+def _policies(raw, name, default_only=False):
+    pols = raw.list(name)
+    if default_only:
+        d = [p for p in pols if p.get("IsDefault") or p.get("Identity") == "Default"]
+        return d or pols
+    return pols
+
+
+@check("2.1.1")
+def safe_links(raw):
+    want = {"EnableSafeLinksForEmail": True, "EnableSafeLinksForTeams": True, "EnableSafeLinksForOffice": True,
+            "TrackClicks": True, "AllowClickThrough": False, "ScanUrls": True, "EnableForInternalSenders": True,
+            "DeliverMessageAfterScan": True, "DisableUrlRewrite": False}
+    pols = raw.list("exo.safeLinksPolicies")
+    rows = [{"Name": p.get("Name") or p.get("Identity"), **{k: p.get(k) for k in want}} for p in pols]
+    good = [r["Name"] for r in rows if all(r[k] == v for k, v in want.items())]
+    expected = "Minstens één Safe Links-beleid met: " + ", ".join(f"{k}={v}" for k, v in want.items())
+    if good:
+        return passed(f"Safe Links correct ingesteld in: {', '.join(good)} (controleer dat dit alle ontvangers dekt)",
+                      expected=expected, actual=good, evidence={"policies": rows})
+    return failed("Geen Safe Links-beleid met alle vereiste instellingen", expected=expected, actual=rows,
+                  evidence={"policies": rows})
+
+
+@check("2.1.3")
+def malware_internal_notifications(raw):
+    rows = [{"Identity": p.get("Identity"), "EnableInternalSenderAdminNotifications": p.get("EnableInternalSenderAdminNotifications"),
+             "InternalSenderAdminAddress": p.get("InternalSenderAdminAddress")} for p in _policies(raw, "exo.malwareFilterPolicies", True)]
+    bad = [r for r in rows if not (r["EnableInternalSenderAdminNotifications"] and r["InternalSenderAdminAddress"])]
+    expected = "EnableInternalSenderAdminNotifications = True met een InternalSenderAdminAddress"
+    if bad or not rows:
+        return failed("Geen melding bij malware van interne afzenders", expected=expected, actual=rows, evidence={"policies": rows})
+    return passed("Beheerders krijgen melding bij malware van interne afzenders", expected=expected, actual=rows,
+                  evidence={"policies": rows})
+
+
+@check("2.1.4")
+def safe_attachments(raw):
+    rows = [{"Name": p.get("Name") or p.get("Identity"), "Enable": p.get("Enable"), "Action": p.get("Action")}
+            for p in raw.list("exo.safeAttachmentPolicies")]
+    good = [r["Name"] for r in rows if r["Enable"] and r["Action"] in ("Block", "DynamicDelivery")]
+    expected = "Ingeschakeld Safe Attachments-beleid met actie Block"
+    if good:
+        return passed(f"Safe Attachments ingeschakeld: {', '.join(good)}", expected=expected, actual=rows, evidence={"policies": rows})
+    return failed("Geen ingeschakeld Safe Attachments-beleid", expected=expected, actual=rows, evidence={"policies": rows})
+
+
+@check("2.1.5")
+def safe_attachments_spo(raw):
+    return setting_check(raw, "exo.atpPolicyForO365",
+                         {"EnableATPForSPOTeamsODB": True, "EnableSafeDocs": True, "AllowSafeDocsOpen": False},
+                         "Safe Attachments voor SharePoint, OneDrive en Teams staat aan",
+                         "Safe Attachments voor SharePoint, OneDrive en Teams niet volledig ingesteld")
+
+
+@check("2.1.6")
+def outbound_spam_notify(raw):
+    rows = [{"Identity": p.get("Identity"), "BccSuspiciousOutboundMail": p.get("BccSuspiciousOutboundMail"),
+             "NotifyOutboundSpam": p.get("NotifyOutboundSpam"), "NotifyOutboundSpamRecipients": p.get("NotifyOutboundSpamRecipients"),
+             "BccSuspiciousOutboundAdditionalRecipients": p.get("BccSuspiciousOutboundAdditionalRecipients")}
+            for p in _policies(raw, "exo.hostedOutboundSpamFilterPolicies", True)]
+    bad = [r for r in rows if not (r["BccSuspiciousOutboundMail"] and r["NotifyOutboundSpam"])]
+    expected = "BccSuspiciousOutboundMail = True en NotifyOutboundSpam = True (met ontvangers)"
+    if bad or not rows:
+        return failed("Beheerders worden niet (volledig) gewaarschuwd bij uitgaande spam", expected=expected, actual=rows,
+                      evidence={"policies": rows})
+    return passed("Beheerders krijgen melding van uitgaande spam", expected=expected, actual=rows, evidence={"policies": rows})
+
+
+@check("2.1.7")
+def anti_phishing(raw):
+    keys = ["Enabled", "PhishThresholdLevel", "EnableMailboxIntelligence", "EnableMailboxIntelligenceProtection",
+            "EnableSpoofIntelligence", "EnableTargetedUserProtection", "EnableOrganizationDomainsProtection"]
+    rows = [{"Identity": p.get("Identity"), **{k: p.get(k) for k in keys}} for p in raw.list("exo.antiPhishPolicies")]
+
+    def ok(r):
+        return (r["Enabled"] is not False and (r["PhishThresholdLevel"] or 0) >= 3 and r["EnableMailboxIntelligence"]
+                and r["EnableMailboxIntelligenceProtection"] and r["EnableSpoofIntelligence"]
+                and r["EnableTargetedUserProtection"] and r["EnableOrganizationDomainsProtection"])
+    good = [r["Identity"] for r in rows if ok(r)]
+    expected = "Anti-phishingbeleid met drempel >= 3, mailbox intelligence, spoof intelligence en impersonatiebescherming"
+    if good:
+        return passed(f"Anti-phishingbeleid correct: {', '.join(good)}", expected=expected, actual=rows, evidence={"policies": rows})
+    return failed("Geen anti-phishingbeleid met de vereiste instellingen", expected=expected, actual=rows, evidence={"policies": rows})
+
+
+def _connection_filter(raw):
+    pols = raw.list("exo.hostedConnectionFilterPolicy")
+    return next((p for p in pols if p.get("Identity") == "Default"), pols[0] if pols else {})
+
+
+@check("2.1.12")
+def connection_ip_allowlist(raw):
+    p = _connection_filter(raw)
+    ips = p.get("IPAllowList") or []
+    ev = {"Identity": p.get("Identity"), "IPAllowList": ips}
+    if ips:
+        return failed(f"IP-allowlist bevat {len(ips)} item(s)", expected="IPAllowList leeg", actual=ips, evidence=ev)
+    return passed("IP-allowlist is leeg", expected="IPAllowList leeg", actual=[], evidence=ev)
+
+
+@check("2.1.13")
+def connection_safe_list(raw):
+    p = _connection_filter(raw)
+    val = p.get("EnableSafeList")
+    ev = {"Identity": p.get("Identity"), "EnableSafeList": val}
+    if val is False:
+        return passed("Safe list staat uit", expected="EnableSafeList = False", actual=val, evidence=ev)
+    return failed("Safe list staat aan", expected="EnableSafeList = False", actual=val, evidence=ev)
+
+
+@check("2.1.14")
+def inbound_allowed_domains(raw):
+    rows = [{"Identity": p.get("Identity"), "AllowedSenderDomains": p.get("AllowedSenderDomains") or []}
+            for p in raw.list("exo.hostedContentFilterPolicies")]
+    bad = [r for r in rows if r["AllowedSenderDomains"]]
+    expected = "AllowedSenderDomains leeg in alle inkomende antispambeleidsregels"
+    if bad:
+        return failed(f"Toegestane domeinen in {len(bad)} beleid(sregel)s", expected=expected, actual=bad, evidence={"policies": rows})
+    return passed("Geen toegestane domeinen in antispambeleid", expected=expected, actual=rows, evidence={"policies": rows})
+
+
+@check("2.1.15")
+def outbound_limits(raw):
+    keys = ["RecipientLimitExternalPerHour", "RecipientLimitInternalPerHour", "RecipientLimitPerDay", "ActionWhenThresholdReached"]
+    rows = [{"Identity": p.get("Identity"), **{k: p.get(k) for k in keys}}
+            for p in _policies(raw, "exo.hostedOutboundSpamFilterPolicies", True)]
+    bad = [r for r in rows if not all((r[k] or 0) > 0 for k in keys[:3]) or r["ActionWhenThresholdReached"] != "BlockUser"]
+    expected = "Eigen limieten (niet 0 = Microsoft-standaard) en ActionWhenThresholdReached = BlockUser; toets de waarden aan de CIS-PDF"
+    if bad or not rows:
+        return failed("Limieten voor uitgaande mail niet (volledig) ingesteld", expected=expected, actual=rows, evidence={"policies": rows})
+    return passed("Limieten voor uitgaande mail zijn ingesteld", expected=expected, actual=rows, evidence={"policies": rows})
+
+
+@check("2.4.4")
+def teams_zap(raw):
+    return setting_check(raw, "exo.teamsProtectionPolicy", {"ZapEnabled": True},
+                         "Zero-hour auto purge voor Teams staat aan", "Zero-hour auto purge voor Teams staat uit")

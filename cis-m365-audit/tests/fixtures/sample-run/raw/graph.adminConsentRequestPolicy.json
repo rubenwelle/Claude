@@ -1,0 +1,13 @@
+{
+  "dataset": "graph.adminConsentRequestPolicy",
+  "source": "GET /v1.0/policies/adminConsentRequestPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "isEnabled": true,
+    "reviewers": [
+      {
+        "query": "/v1.0/users/admin"
+      }
+    ]
+  }
+}

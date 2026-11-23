@@ -1,0 +1,17 @@
+{
+  "dataset": "exo.antiPhishPolicies",
+  "source": "Get-AntiPhishPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Identity": "Office365 AntiPhish Default",
+      "Enabled": true,
+      "PhishThresholdLevel": 1,
+      "EnableMailboxIntelligence": true,
+      "EnableMailboxIntelligenceProtection": false,
+      "EnableSpoofIntelligence": true,
+      "EnableTargetedUserProtection": false,
+      "EnableOrganizationDomainsProtection": false
+    }
+  ]
+}

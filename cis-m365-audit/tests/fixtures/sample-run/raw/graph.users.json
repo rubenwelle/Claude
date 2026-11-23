@@ -9,7 +9,8 @@
       "userPrincipalName": "admin@contoso.onmicrosoft.com",
       "onPremisesSyncEnabled": false,
       "accountEnabled": true,
-      "userType": "Member"
+      "userType": "Member",
+      "assignedLicenses": []
     },
     {
       "@odata.type": "#microsoft.graph.user",
@@ -17,7 +18,8 @@
       "userPrincipalName": "breakglass@contoso.onmicrosoft.com",
       "onPremisesSyncEnabled": false,
       "accountEnabled": true,
-      "userType": "Member"
+      "userType": "Member",
+      "assignedLicenses": []
     },
     {
       "@odata.type": "#microsoft.graph.user",
@@ -25,7 +27,8 @@
       "userPrincipalName": "jan@contoso.nl",
       "onPremisesSyncEnabled": true,
       "accountEnabled": true,
-      "userType": "Member"
+      "userType": "Member",
+      "assignedLicenses": []
     },
     {
       "@odata.type": "#microsoft.graph.user",
@@ -33,7 +36,8 @@
       "userPrincipalName": "info@contoso.nl",
       "onPremisesSyncEnabled": false,
       "accountEnabled": true,
-      "userType": "Member"
+      "userType": "Member",
+      "assignedLicenses": []
     },
     {
       "@odata.type": "#microsoft.graph.user",
@@ -41,7 +45,8 @@
       "userPrincipalName": "sales@contoso.nl",
       "onPremisesSyncEnabled": false,
       "accountEnabled": false,
-      "userType": "Member"
+      "userType": "Member",
+      "assignedLicenses": []
     }
   ]
 }

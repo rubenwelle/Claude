@@ -2,5 +2,15 @@
   "dataset": "exo.transportRules",
   "source": "Get-TransportRule",
   "collectedAt": "2026-11-23T09:00:00+00:00",
-  "data": []
+  "data": [
+    {
+      "Name": "Partner allowlist",
+      "State": "Enabled",
+      "SetSCL": -1,
+      "SenderDomainIs": [
+        "partner.nl"
+      ],
+      "RedirectMessageTo": []
+    }
+  ]
 }

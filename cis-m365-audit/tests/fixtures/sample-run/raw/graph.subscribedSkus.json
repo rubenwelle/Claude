@@ -1,0 +1,15 @@
+{
+  "dataset": "graph.subscribedSkus",
+  "source": "GET /v1.0/subscribedSkus",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "skuId": "06ebc4ee-1bb5-47dd-8120-11324bc54e06",
+      "skuPartNumber": "SPE_E5"
+    },
+    {
+      "skuId": "eec0eb4f-6444-4f95-aba0-50c24d67f998",
+      "skuPartNumber": "AAD_PREMIUM_P2"
+    }
+  ]
+}

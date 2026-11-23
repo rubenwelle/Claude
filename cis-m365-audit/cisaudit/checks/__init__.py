@@ -35,5 +35,36 @@ def mail_domains(raw: RawData) -> list[str]:
     return sorted(out)
 
 
+def setting_check(raw, dataset: str, settings: dict, ok_summary: str, fail_summary: str, policy: str | None = None):
+    """Generieke check: één object (of het beleid met Identity == policy) moet voor elke
+    instelling de verwachte waarde hebben. settings = {veld: verwachte waarde of functie(waarde) -> bool}."""
+    from ..model import failed, passed
+    if policy:
+        obj = next((p for p in raw.list(dataset) if p.get("Identity") in (policy, f"Tag:{policy}")), None)
+        if obj is None:
+            return failed(f"Beleid '{policy}' niet gevonden", expected=policy, actual=None)
+    else:
+        obj = raw.get(dataset)
+        if isinstance(obj, list):
+            obj = obj[0] if obj else {}
+    actual, bad = {}, []
+    for field, want in settings.items():
+        val = obj.get(field)
+        actual[field] = val
+        ok = want(val) if callable(want) else val == want
+        if not ok:
+            bad.append(field)
+    expected = ", ".join(f"{k} = {getattr(v, 'label', v)}" for k, v in settings.items())
+    ev = {"object": obj.get("Identity") or dataset, **actual}
+    if bad:
+        return failed(f"{fail_summary} ({', '.join(f'{b} = {actual[b]}' for b in bad)})", expected=expected, actual=actual, evidence=ev)
+    return passed(ok_summary, expected=expected, actual=actual, evidence=ev)
+
+
+def labelled(label: str, fn):
+    fn.label = label
+    return fn
+
+
 # Importeren registreert de checks
-from . import admin_center, defender, purview, entra, exchange, sharepoint, teams  # noqa: E402,F401
+from . import admin_center, defender, purview, entra, exchange, sharepoint, teams, conditional_access  # noqa: E402,F401

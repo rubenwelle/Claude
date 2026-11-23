@@ -1,0 +1,12 @@
+{
+  "dataset": "exo.hostedConnectionFilterPolicy",
+  "source": "Get-HostedConnectionFilterPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "Identity": "Default",
+    "IPAllowList": [
+      "203.0.113.10"
+    ],
+    "EnableSafeList": false
+  }
+}

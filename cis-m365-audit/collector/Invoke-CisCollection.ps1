@@ -45,7 +45,7 @@ function Save-Dataset {
         $data = & $Script
         $envelope = [ordered]@{ dataset = $Name; source = $Source; collectedAt = Get-IsoNow; data = $data }
         $file = Join-Path $rawDir "$Name.json"
-        $envelope | ConvertTo-Json -Depth 30 -Compress:$false | Set-Content -Path $file -Encoding utf8
+        $envelope | ConvertTo-Json -Depth 30 -EnumsAsStrings | Set-Content -Path $file -Encoding utf8
         $entry.success = $true
         $entry.sha256 = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
         Write-Host ("  [ok]   {0}" -f $Name) -ForegroundColor Green
@@ -98,7 +98,7 @@ Save-Dataset 'graph.privilegedRoleMembers' 'GET /v1.0/directoryRoles + /members 
         [ordered]@{
             roleTemplateId  = $r.roleTemplateId
             roleDisplayName = $r.displayName
-            members         = Invoke-Graph "/v1.0/directoryRoles/$($r.id)/members?`$select=id,userPrincipalName,onPremisesSyncEnabled,accountEnabled"
+            members         = Invoke-Graph "/v1.0/directoryRoles/$($r.id)/members?`$select=id,userPrincipalName,onPremisesSyncEnabled,accountEnabled,assignedLicenses"
         }
     })
 }
@@ -118,7 +118,16 @@ Save-Dataset 'graph.securityDefaults' 'GET /v1.0/policies/identitySecurityDefaul
     Invoke-Graph '/v1.0/policies/identitySecurityDefaultsEnforcementPolicy' -Single
 }
 Save-Dataset 'graph.subscribedSkus' 'GET /v1.0/subscribedSkus' {
-    Invoke-Graph '/v1.0/subscribedSkus' | Select-Object skuPartNumber, capabilityStatus, consumedUnits
+    Invoke-Graph '/v1.0/subscribedSkus' | Select-Object skuId, skuPartNumber, capabilityStatus, consumedUnits
+}
+Save-Dataset 'graph.groups' 'GET /v1.0/groups (Microsoft 365-groepen)' {
+    Invoke-Graph "/v1.0/groups?`$filter=groupTypes/any(c:c eq 'Unified')&`$select=id,displayName,visibility,createdDateTime&`$top=999"
+}
+Save-Dataset 'graph.adminConsentRequestPolicy' 'GET /v1.0/policies/adminConsentRequestPolicy' {
+    Invoke-Graph '/v1.0/policies/adminConsentRequestPolicy' -Single
+}
+Save-Dataset 'graph.authenticationMethodsPolicy' 'GET /v1.0/policies/authenticationMethodsPolicy' {
+    Invoke-Graph '/v1.0/policies/authenticationMethodsPolicy' -Single
 }
 
 # ================================================================== DNS (SPF / DMARC)
@@ -153,7 +162,47 @@ if (-not $SkipExchange) {
 
         Save-Dataset 'exo.organizationConfig' 'Get-OrganizationConfig' {
             Get-OrganizationConfig | Select-Object Name, AuditDisabled, CustomerLockBoxEnabled, OAuth2ClientProfileEnabled,
-                MailTipsAllTipsEnabled, MailTipsExternalRecipientsTipsEnabled, MailTipsGroupMetricsEnabled, MailTipsLargeAudienceThreshold
+                MailTipsAllTipsEnabled, MailTipsExternalRecipientsTipsEnabled, MailTipsGroupMetricsEnabled, MailTipsLargeAudienceThreshold,
+                RejectDirectSend, BookingsEnabled
+        }
+        Save-Dataset 'exo.transportConfig' 'Get-TransportConfig' {
+            Get-TransportConfig | Select-Object SmtpClientAuthenticationDisabled
+        }
+        Save-Dataset 'exo.sharingPolicies' 'Get-SharingPolicy' {
+            , @(Get-SharingPolicy | Select-Object Identity, Name, Enabled, Default, @{ n = 'Domains'; e = { @($_.Domains | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'exo.safeLinksPolicies' 'Get-SafeLinksPolicy' {
+            , @(Get-SafeLinksPolicy | Select-Object Name, Identity, EnableSafeLinksForEmail, EnableSafeLinksForTeams, EnableSafeLinksForOffice,
+                TrackClicks, AllowClickThrough, ScanUrls, EnableForInternalSenders, DeliverMessageAfterScan, DisableUrlRewrite)
+        }
+        Save-Dataset 'exo.safeAttachmentPolicies' 'Get-SafeAttachmentPolicy' {
+            , @(Get-SafeAttachmentPolicy | Select-Object Name, Identity, Enable, Action)
+        }
+        Save-Dataset 'exo.atpPolicyForO365' 'Get-AtpPolicyForO365' {
+            Get-AtpPolicyForO365 | Select-Object EnableATPForSPOTeamsODB, EnableSafeDocs, AllowSafeDocsOpen
+        }
+        Save-Dataset 'exo.antiPhishPolicies' 'Get-AntiPhishPolicy' {
+            , @(Get-AntiPhishPolicy | Select-Object Identity, IsDefault, Enabled, PhishThresholdLevel, EnableMailboxIntelligence,
+                EnableMailboxIntelligenceProtection, EnableSpoofIntelligence, EnableTargetedUserProtection, EnableOrganizationDomainsProtection,
+                TargetedUserProtectionAction, MailboxIntelligenceProtectionAction)
+        }
+        Save-Dataset 'exo.hostedConnectionFilterPolicy' 'Get-HostedConnectionFilterPolicy' {
+            , @(Get-HostedConnectionFilterPolicy | Select-Object Identity, EnableSafeList, @{ n = 'IPAllowList'; e = { @($_.IPAllowList | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'exo.hostedContentFilterPolicies' 'Get-HostedContentFilterPolicy' {
+            , @(Get-HostedContentFilterPolicy | Select-Object Identity, IsDefault, @{ n = 'AllowedSenderDomains'; e = { @($_.AllowedSenderDomains | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'exo.teamsProtectionPolicy' 'Get-TeamsProtectionPolicy' {
+            Get-TeamsProtectionPolicy | Select-Object Identity, ZapEnabled
+        }
+        Save-Dataset 'exo.mailboxAuditBypass' 'Get-MailboxAuditBypassAssociation (alleen AuditBypassEnabled = True)' {
+            , @(Get-MailboxAuditBypassAssociation -ResultSize Unlimited | Where-Object { $_.AuditBypassEnabled } | Select-Object Name, AuditBypassEnabled)
+        }
+        Save-Dataset 'exo.externalInOutlook' 'Get-ExternalInOutlook' {
+            Get-ExternalInOutlook | Select-Object Identity, Enabled, AllowList
+        }
+        Save-Dataset 'exo.roleAssignmentPolicies' 'Get-RoleAssignmentPolicy' {
+            , @(Get-RoleAssignmentPolicy | Select-Object Identity, IsDefault, @{ n = 'AssignedRoles'; e = { @($_.AssignedRoles | ForEach-Object { "$_" }) } })
         }
         Save-Dataset 'exo.adminAuditLogConfig' 'Get-AdminAuditLogConfig' {
             Get-AdminAuditLogConfig | Select-Object UnifiedAuditLogIngestionEnabled, AdminAuditLogEnabled
@@ -163,16 +212,22 @@ if (-not $SkipExchange) {
                 Select-Object UserPrincipalName, PrimarySmtpAddress, ExternalDirectoryObjectId)
         }
         Save-Dataset 'exo.malwareFilterPolicies' 'Get-MalwareFilterPolicy' {
-            , @(Get-MalwareFilterPolicy | Select-Object Identity, IsDefault, EnableFileFilter, FileTypes, ZapEnabled)
+            , @(Get-MalwareFilterPolicy | Select-Object Identity, IsDefault, EnableFileFilter, FileTypes, ZapEnabled,
+                EnableInternalSenderAdminNotifications, InternalSenderAdminAddress)
         }
         Save-Dataset 'exo.dkimSigningConfig' 'Get-DkimSigningConfig' {
             , @(Get-DkimSigningConfig | Select-Object Domain, Enabled, Status)
         }
         Save-Dataset 'exo.hostedOutboundSpamFilterPolicies' 'Get-HostedOutboundSpamFilterPolicy' {
-            , @(Get-HostedOutboundSpamFilterPolicy | Select-Object Identity, IsDefault, AutoForwardingMode)
+            , @(Get-HostedOutboundSpamFilterPolicy | Select-Object Identity, IsDefault, AutoForwardingMode,
+                BccSuspiciousOutboundMail, NotifyOutboundSpam,
+                @{ n = 'NotifyOutboundSpamRecipients'; e = { @($_.NotifyOutboundSpamRecipients | ForEach-Object { "$_" }) } },
+                @{ n = 'BccSuspiciousOutboundAdditionalRecipients'; e = { @($_.BccSuspiciousOutboundAdditionalRecipients | ForEach-Object { "$_" }) } },
+                RecipientLimitExternalPerHour, RecipientLimitInternalPerHour, RecipientLimitPerDay, ActionWhenThresholdReached)
         }
         Save-Dataset 'exo.transportRules' 'Get-TransportRule' {
-            , @(Get-TransportRule -ResultSize Unlimited | Select-Object Name, State, Priority, SentToScope,
+            , @(Get-TransportRule -ResultSize Unlimited | Select-Object Name, State, Priority, SentToScope, SetSCL,
+                @{ n = 'SenderDomainIs'; e = { @($_.SenderDomainIs | ForEach-Object { "$_" }) } },
                 @{ n = 'RedirectMessageTo'; e = { @($_.RedirectMessageTo | ForEach-Object { "$_" }) } },
                 @{ n = 'BlindCopyTo'; e = { @($_.BlindCopyTo | ForEach-Object { "$_" }) } })
         }
@@ -207,11 +262,15 @@ if (-not $SkipTeams) {
                 AllowedDomainsList   = $list
                 BlockedDomains       = @($f.BlockedDomains | ForEach-Object { "$_" })
                 AllowTeamsConsumer   = $f.AllowTeamsConsumer
+                AllowTeamsConsumerInbound      = $f.AllowTeamsConsumerInbound
+                ExternalAccessWithTrialTenants = "$($f.ExternalAccessWithTrialTenants)"
+                AllowPublicUsers     = $f.AllowPublicUsers
             }
         }
         Save-Dataset 'teams.meetingPolicies' 'Get-CsTeamsMeetingPolicy' {
             , @(Get-CsTeamsMeetingPolicy | Select-Object Identity, AllowAnonymousUsersToJoinMeeting, AllowAnonymousUsersToStartMeeting,
-                AutoAdmittedUsers, AllowPSTNUsersToBypassLobby, AllowExternalParticipantGiveRequestControl)
+                AutoAdmittedUsers, AllowPSTNUsersToBypassLobby, AllowExternalParticipantGiveRequestControl,
+                MeetingChatEnabledType, DesignatedPresenterRoleMode, AllowExternalNonTrustedMeetingChat, AllowCloudRecording)
         }
         Save-Dataset 'teams.clientConfiguration' 'Get-CsTeamsClientConfiguration' {
             Get-CsTeamsClientConfiguration | Select-Object AllowDropBox, AllowBox, AllowGoogleDrive, AllowShareFile, AllowEgnyte, AllowEmailIntoChannel

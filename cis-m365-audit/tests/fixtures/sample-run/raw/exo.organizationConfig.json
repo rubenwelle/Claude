@@ -5,6 +5,11 @@
   "data": {
     "CustomerLockBoxEnabled": false,
     "AuditDisabled": false,
-    "OAuth2ClientProfileEnabled": true
+    "OAuth2ClientProfileEnabled": true,
+    "MailTipsAllTipsEnabled": true,
+    "MailTipsExternalRecipientsTipsEnabled": true,
+    "MailTipsGroupMetricsEnabled": true,
+    "MailTipsLargeAudienceThreshold": 25,
+    "RejectDirectSend": false
   }
 }

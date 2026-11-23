@@ -7,6 +7,12 @@
     "isLegacyAuthProtocolsEnabled": false,
     "sharingDomainRestrictionMode": "none",
     "sharingAllowedDomainList": [],
-    "sharingBlockedDomainList": []
+    "sharingBlockedDomainList": [],
+    "isResharingByExternalUsersEnabled": false,
+    "idleSessionSignOut": {
+      "isEnabled": true,
+      "signOutAfterInSeconds": 3600,
+      "warnAfterInSeconds": 3300
+    }
   }
 }

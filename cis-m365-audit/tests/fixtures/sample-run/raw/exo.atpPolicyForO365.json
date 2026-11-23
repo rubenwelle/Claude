@@ -1,0 +1,10 @@
+{
+  "dataset": "exo.atpPolicyForO365",
+  "source": "Get-AtpPolicyForO365",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "EnableATPForSPOTeamsODB": true,
+    "EnableSafeDocs": true,
+    "AllowSafeDocsOpen": false
+  }
+}

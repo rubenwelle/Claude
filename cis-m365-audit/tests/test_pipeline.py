@@ -51,6 +51,24 @@ def test_expected_statuses(run):
     assert s["8.2.1"] == "ERROR"     # dataset niet opgehaald
     assert s["3.2.1"] == "MANUAL"
     assert s["6.3.2"] == "PASS"
+    # v7-uitbreiding
+    assert s["1.1.4"] == "FAIL"      # Exchange-admin met E5
+    assert s["1.2.1"] == "FAIL"      # openbare groep
+    assert s["1.3.2"] == "PASS"
+    assert s["1.3.3"] == "FAIL"      # anoniem agenda delen
+    assert s["2.1.1"] == "FAIL"      # geen Safe Links-beleid
+    assert s["2.1.12"] == "FAIL" and s["2.1.13"] == "PASS"
+    assert s["2.1.15"] == "FAIL"
+    assert s["5.1.6.2"] == "PASS" and s["5.1.6.3"] == "FAIL"
+    assert s["5.2.2.4"] == "PASS" and s["5.2.2.5"] == "PASS"
+    assert s["5.2.2.7"] == "PASS" and s["5.2.2.8"] == "FAIL"
+    assert s["5.2.2.12"] == "PASS" and s["5.2.2.17"] == "PASS"
+    assert s["5.2.3.5"] == "FAIL"    # sms aan
+    assert s["6.2.2"] == "FAIL" and s["6.2.3"] == "FAIL" and s["6.3.1"] == "FAIL"
+    assert s["6.5.2"] == "PASS" and s["6.5.4"] == "PASS" and s["6.5.5"] == "FAIL"
+    assert s["8.1.1"] == "FAIL" and s["8.5.2"] == "PASS" and s["8.5.5"] == "FAIL"
+    assert s["8.2.2"] == "ERROR"     # federatieconfiguratie niet opgehaald
+    assert s["9.1.4"] == "MANUAL"
 
 
 def test_evidence_files_and_hashes(run):
@@ -113,7 +131,7 @@ def test_full_flow_final_report(run):
     cells = [c.text for t in d.tables for r in t.rows for c in r.cells]
     assert "Klant gebruikt geen Teams-vergaderingen extern" in cells
     wb = load_workbook(res["excel"])
-    assert wb["Controls"].max_row == 1 + 29
+    assert wb["Controls"].max_row == 1 + len(load_catalog().controls)
     assert verify_manifest(run) == []
 
 

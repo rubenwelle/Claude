@@ -1,0 +1,6 @@
+{
+  "dataset": "exo.mailboxAuditBypass",
+  "source": "Get-MailboxAuditBypassAssociation",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": []
+}

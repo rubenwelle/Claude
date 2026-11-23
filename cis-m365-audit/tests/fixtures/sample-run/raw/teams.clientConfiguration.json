@@ -1,0 +1,14 @@
+{
+  "dataset": "teams.clientConfiguration",
+  "source": "Get-CsTeamsClientConfiguration",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "Identity": "Global",
+    "AllowDropBox": false,
+    "AllowBox": false,
+    "AllowGoogleDrive": true,
+    "AllowShareFile": false,
+    "AllowEgnyte": false,
+    "AllowEmailIntoChannel": true
+  }
+}
