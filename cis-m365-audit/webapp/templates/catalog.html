@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Controls</h1>
+<p class="muted">{{ cat.benchmark.name }} v{{ cat.benchmark.version }} · catalogus {{ cat.benchmark.catalog_version }} ·
+  {{ cat.controls|selectattr('automated')|list|length }} van {{ cat.controls|length }} geautomatiseerd</p>
+<table class="list compact">
+  <thead><tr><th>ID</th><th>Control</th><th>Niveau</th><th>Licentie</th><th>Risico</th><th>Toetsing</th></tr></thead>
+  <tbody>{% for x in cat.controls|sort(attribute='sort_key') %}<tr><td>{{ x.id }}</td><td>{{ x.title_nl }}<br><span class="muted small">{{ x.title }}</span></td><td>{{ x.level }}</td><td>{{ x.profile }}</td><td>{{ x.impact }}</td><td>{{ 'automatisch' if x.automated else 'handmatig' }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endblock %}

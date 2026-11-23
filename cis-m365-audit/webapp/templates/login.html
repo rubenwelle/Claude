@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Inloggen · CIS M365 audit{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Inloggen</h1>
+  {% if error %}<p class="alert">{{ error }}</p>{% endif %}
+  {% if local_login %}
+  <form method="post" action="/login" class="stack">
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Gebruikersnaam <input name="username" autocomplete="username" required autofocus></label>
+    <label>Wachtwoord <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Inloggen</button>
+  </form>
+  {% endif %}
+  {% if sso %}
+  {% if local_login %}<p class="muted center">of</p>{% endif %}
+  <a class="button wide" href="/login/entra">Inloggen met Microsoft</a>
+  {% endif %}
+</section>
+{% endblock %}

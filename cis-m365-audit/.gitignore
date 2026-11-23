@@ -9,3 +9,6 @@ __pycache__/
 *.egg-info/
 out/
 preflight*.json
+data/
+deploy/.env
+deploy/secrets/

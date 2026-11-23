@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Gebruikers</h1>
+{% if error %}<p class="alert">{{ error }}</p>{% endif %}
+<table class="list">
+  <thead><tr><th>Gebruikersnaam</th><th>Naam</th><th>Aanmelden</th><th>Beheerder</th><th>Laatst ingelogd</th><th></th></tr></thead>
+  <tbody>{% for u in users %}
+  <tr class="{{ '' if u.active else 'muted' }}"><td>{{ u.username }}</td><td>{{ u.display_name }}</td>
+    <td>{{ 'wachtwoord' if u.password_hash else 'alleen Microsoft (SSO)' }}</td><td>{{ 'ja' if u.is_admin }}</td><td>{{ u.last_login|local }}</td>
+    <td>{% if u.id != user.id %}<form method="post" action="/users/{{ u.id }}/toggle" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">{{ 'Uitschakelen' if u.active else 'Inschakelen' }}</button></form>{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+<form method="post" action="/users" class="card stack">
+  <h2>Gebruiker toevoegen</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Gebruikersnaam <input name="username" required><small>Bij Microsoft-aanmelding: het e-mailadres (UPN) in jullie tenant.</small></label>
+  <label>Naam <input name="display_name"><small>Verschijnt als 'Beoordeeld door' in het rapport.</small></label>
+  <label>Wachtwoord (minimaal 12 tekens) <input name="password" type="password" autocomplete="new-password"><small>Leeg laten voor een account dat alleen met Microsoft inlogt.</small></label>
+  <label class="check"><input type="checkbox" name="is_admin" value="1"> Beheerder (gebruikers en logboek)</label>
+  <div><button class="primary">Toevoegen</button></div>
+</form>
+{% endblock %}

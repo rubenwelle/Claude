@@ -1,0 +1,63 @@
+# Start op de VM vanuit de map deploy/:  docker compose up -d --build
+name: cis-audit
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: cis
+      POSTGRES_USER: cis
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cis -d cis"]
+      interval: 10s
+      retries: 5
+
+  web:
+    build: ..
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CIS_DATABASE_URL_FILE: /run/secrets/database_url
+    secrets: [database_url, sso_client_secret]
+    volumes: [data:/data]
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    build: ..
+    restart: unless-stopped
+    command: ["python", "-m", "webapp", "worker"]
+    env_file: .env
+    environment:
+      CIS_DATABASE_URL_FILE: /run/secrets/database_url
+      CIS_CERT_PATH: /run/secrets/cis_cert
+      CIS_CERT_PASSWORD_FILE: /run/secrets/cis_cert_password
+    # alleen de worker kan het certificaat van de audit-app lezen
+    secrets: [database_url, cis_cert, cis_cert_password]
+    volumes: [data:/data]
+    depends_on: { db: { condition: service_healthy } }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [web]
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  database_url: { file: ./secrets/database_url }
+  cis_cert: { file: ./secrets/cis-audit.pfx }
+  cis_cert_password: { file: ./secrets/cis_cert_password }
+  sso_client_secret: { file: ./secrets/sso_client_secret }
+
+volumes:
+  pgdata:
+  data:
+  caddy_data:

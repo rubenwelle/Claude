@@ -1,0 +1,10 @@
+# CIS_SITE_ADDRESS in .env:
+#   audit.jullie-domein.nl  -> automatisch Let's Encrypt-certificaat (DNS moet naar de VM wijzen, poort 80/443 open)
+#   :443 met tls internal   -> zelfondertekend certificaat (alleen intern gebruik)
+#   :80                     -> alleen HTTP, als TLS al op een AWS-load balancer eindigt
+{$CIS_SITE_ADDRESS} {
+	{$CIS_TLS_DIRECTIVE}
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:8000
+}

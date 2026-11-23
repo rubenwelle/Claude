@@ -67,6 +67,10 @@ Write-Host "Pre-flight check voor $($cfg.customer) ($($cfg.tenantDomain)), app $
 # ================================================================== certificaat
 $cert = $null
 try {
+    if (-not $CertificatePassword -and $env:CIS_CERT_PASSWORD) { $CertificatePassword = $env:CIS_CERT_PASSWORD }
+    if ($cfg.certificatePath -and -not $CertificatePassword) {
+        $CertificatePassword = Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText
+    }
     $cert = Get-CisAuditCertificate -Config $cfg -Password $CertificatePassword
     $days = [int]($cert.NotAfter - (Get-Date)).TotalDays
     if ($days -lt 0) { Add-Result 'Certificaat' $cert.Thumbprint 'ONTBREEKT' "Verlopen op $($cert.NotAfter)" 'alle' }

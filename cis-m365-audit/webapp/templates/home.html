@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="head">
+  <h1>Klanten</h1>
+  <a class="button primary" href="/customers/new">Nieuwe klant</a>
+</div>
+{% if not rows %}
+<section class="card"><p>Nog geen klanten. Maak de eerste klant aan om een audit te starten.</p></section>
+{% else %}
+<table class="list">
+  <thead><tr><th>Klant</th><th>Tenant</th><th>Toegang</th><th>Laatste audit</th><th>Score</th><th>Voldoet niet</th><th>Beoordeeld</th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set c = r.c %}{% set s = r.last.summary.overall if r.last else None %}
+  <tr>
+    <td><a href="/customers/{{ c.id }}"><strong>{{ c.name }}</strong></a></td>
+    <td class="muted">{{ c.tenant_domain }}</td>
+    <td>{% if c.consent_at %}<span class="tag ok">Toestemming</span>{% else %}<span class="tag warn">Nog geen toestemming</span>{% endif %}
+        {% if c.preflight %}{% if c.preflight.ok %}<span class="tag ok">Pre-flight OK</span>{% else %}<span class="tag bad">Rechten ontbreken</span>{% endif %}{% endif %}</td>
+    <td>{% if r.running %}<span class="tag info">Bezig</span>{% elif r.last %}<a href="/audits/{{ r.last.id }}">{{ r.last.created_at|local("%d-%m-%Y") }}</a>{% else %}<span class="muted">nog niet</span>{% endif %}</td>
+    <td>{% if s %}<span class="score">{{ s.compliancePct }}%</span>{% endif %}</td>
+    <td>{% if s %}{{ s.fail }}{% endif %}</td>
+    <td>{% if r.progress %}<progress value="{{ r.progress.done }}" max="{{ r.progress.total }}"></progress> {{ r.progress.done }}/{{ r.progress.total }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}
