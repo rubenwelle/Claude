@@ -1,0 +1,25 @@
+{
+  "dataset": "ipps.dlpPolicies",
+  "source": "Get-DlpCompliancePolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Name": "DLP Financieel",
+      "Mode": "Enable",
+      "Enabled": true,
+      "Workload": "Exchange, SharePoint, OneDriveForBusiness, Teams",
+      "TeamsLocation": [
+        "All"
+      ]
+    },
+    {
+      "Name": "DLP Copilot test",
+      "Mode": "TestWithoutNotifications",
+      "Enabled": true,
+      "Workload": "Applications",
+      "Locations": [
+        "Microsoft 365 Copilot"
+      ]
+    }
+  ]
+}

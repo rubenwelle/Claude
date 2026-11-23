@@ -1,0 +1,19 @@
+{
+  "dataset": "ipps.labelPolicies",
+  "source": "Get-LabelPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Name": "Standaardlabels",
+      "Enabled": true,
+      "Labels": [
+        "Openbaar",
+        "Intern",
+        "Vertrouwelijk"
+      ],
+      "ExchangeLocation": [
+        "All"
+      ]
+    }
+  ]
+}

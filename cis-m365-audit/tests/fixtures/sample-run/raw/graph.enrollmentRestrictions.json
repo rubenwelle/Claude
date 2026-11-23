@@ -1,0 +1,30 @@
+{
+  "dataset": "graph.enrollmentRestrictions",
+  "source": "GET /v1.0/deviceManagement/deviceEnrollmentConfigurations",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "@odata.type": "#microsoft.graph.deviceEnrollmentPlatformRestrictionsConfiguration",
+      "priority": 0,
+      "androidRestriction": {
+        "platformBlocked": false,
+        "personalDeviceEnrollmentBlocked": true
+      },
+      "androidForWorkRestriction": {
+        "platformBlocked": false,
+        "personalDeviceEnrollmentBlocked": true
+      },
+      "iosRestriction": {
+        "platformBlocked": false,
+        "personalDeviceEnrollmentBlocked": true
+      },
+      "macOSRestriction": {
+        "platformBlocked": true
+      },
+      "windowsRestriction": {
+        "platformBlocked": false,
+        "personalDeviceEnrollmentBlocked": false
+      }
+    }
+  ]
+}

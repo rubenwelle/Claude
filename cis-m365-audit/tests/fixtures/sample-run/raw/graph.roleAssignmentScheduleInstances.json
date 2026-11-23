@@ -1,0 +1,23 @@
+{
+  "dataset": "graph.roleAssignmentScheduleInstances",
+  "source": "GET /v1.0/roleManagement/directory/roleAssignmentScheduleInstances",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10",
+      "assignmentType": "Assigned",
+      "endDateTime": null,
+      "principal": {
+        "userPrincipalName": "breakglass@contoso.onmicrosoft.com"
+      }
+    },
+    {
+      "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10",
+      "assignmentType": "Activated",
+      "endDateTime": "2026-11-23T13:00:00Z",
+      "principal": {
+        "userPrincipalName": "admin@contoso.onmicrosoft.com"
+      }
+    }
+  ]
+}

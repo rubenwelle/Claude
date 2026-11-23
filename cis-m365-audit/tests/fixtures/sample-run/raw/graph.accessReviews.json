@@ -1,0 +1,23 @@
+{
+  "dataset": "graph.accessReviews",
+  "source": "GET /v1.0/identityGovernance/accessReviews/definitions",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "displayName": "Kwartaalreview gasten",
+      "status": "InProgress",
+      "scope": {
+        "query": "/groups/g1/transitiveMembers/microsoft.graph.user/?$filter=(userType eq 'Guest')"
+      },
+      "settings": {
+        "recurrence": {
+          "pattern": {
+            "type": "absoluteMonthly",
+            "interval": 3
+          }
+        },
+        "autoApplyDecisionsEnabled": true
+      }
+    }
+  ]
+}

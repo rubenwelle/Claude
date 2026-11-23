@@ -121,3 +121,69 @@ def auth_transfer_blocked(raw):
     pols, m = _flow_blocked(raw, "authenticationTransfer")
     return _result(m, "Authentication transfer wordt geblokkeerd", "Geen beleid dat authentication transfer blokkeert",
                    "CA-beleid voor alle gebruikers dat authenticationFlows.transferMethods 'authenticationTransfer' blokkeert", pols)
+
+
+INTUNE_ENROLLMENT_APP = "d4ebce55-015a-49b5-a083-c84d1797ae8c"
+
+
+@check("5.2.2.11")
+def intune_enrollment_every_time(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and INTUNE_ENROLLMENT_APP in _cond(p, "applications", "includeApplications")
+         and ((p.get("sessionControls") or {}).get("signInFrequency") or {}).get("frequencyInterval") == "everyTime"]
+    return _result(m, "Herauthenticatie bij Intune-inschrijving", "Geen beleid met aanmeldingsfrequentie 'elke keer' voor Microsoft Intune Enrollment",
+                   "CA-beleid voor alle gebruikers op Microsoft Intune Enrollment met signInFrequency = everyTime", pols)
+
+
+@check("5.2.2.13")
+def periodic_reauth(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p)
+         and ((p.get("sessionControls") or {}).get("signInFrequency") or {}).get("isEnabled")]
+    res = _result(m, "Periodieke herauthenticatie", "Geen beleid met aanmeldingsfrequentie voor alle gebruikers",
+                  "CA-beleid voor alle gebruikers en apps met signInFrequency (toets de waarde aan de CIS-PDF)", pols)
+    if m:
+        res.evidence["frequencies"] = {p.get("displayName"): (p.get("sessionControls") or {}).get("signInFrequency") for p in m}
+    return res
+
+
+def _locations(raw):
+    return {l.get("id"): l for l in raw.list("graph.namedLocations")}
+
+
+def _loc_refs(p):
+    loc = (p.get("conditions") or {}).get("locations") or {}
+    return set(loc.get("includeLocations") or []), set(loc.get("excludeLocations") or [])
+
+
+@check("5.2.2.14")
+def trusted_named_locations(raw):
+    locs = _locations(raw)
+    trusted = {i for i, l in locs.items() if l.get("isTrusted")}
+    pols = _policies(raw)
+    used = [p for p in pols if (lambda inc, exc: (inc | exc) & trusted or "AllTrusted" in (inc | exc))(*_loc_refs(p))]
+    ev = {"trustedLocations": [locs[i].get("displayName") for i in trusted], "policiesUsingThem": [p.get("displayName") for p in used]}
+    expected = "Minstens één vertrouwde benoemde locatie, gebruikt in een ingeschakeld CA-beleid"
+    if trusted and used:
+        return passed(f"{len(trusted)} vertrouwde locatie(s), gebruikt in {len(used)} beleid(sregel)s", expected=expected, actual=ev, evidence=ev)
+    return failed("Geen vertrouwde benoemde locaties in gebruik", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.2.2.15")
+def geo_block(raw):
+    locs = _locations(raw)
+    countries = {i for i, l in locs.items() if "countryNamedLocation" in (l.get("@odata.type") or "")}
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _blocks(p) and (lambda inc, exc: (inc | exc) & countries)(*_loc_refs(p))]
+    res = _result(m, "Toegang vanuit niet-toegestane landen wordt geblokkeerd", "Geen beleid dat toegang op basis van land blokkeert",
+                  "CA-beleid voor alle gebruikers dat blokkeert op basis van een landenlocatie", pols)
+    res.evidence["countryLocations"] = {locs[i].get("displayName"): locs[i].get("countriesAndRegions") for i in countries}
+    return res
+
+
+@check("5.2.2.16")
+def token_protection(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if ((p.get("sessionControls") or {}).get("secureSignInSession") or {}).get("isEnabled")]
+    return _result(m, "Token Protection afgedwongen", "Geen beleid dat Token Protection afdwingt",
+                   "CA-beleid met sessiebesturing 'Require token protection for sign-in sessions'", pols)

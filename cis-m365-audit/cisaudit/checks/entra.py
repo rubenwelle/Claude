@@ -268,3 +268,260 @@ def email_otp_disabled(raw):
     if val == "enabled":
         return failed("E-mail-OTP staat aan", expected="Email OTP = disabled", actual=val, evidence=ev)
     return passed("E-mail-OTP staat uit", expected="Email OTP = disabled", actual=val, evidence=ev)
+
+
+# ------------------------------------------------------------- 5.1.x aanvullend
+import re as _re
+
+from ..params import param as _param
+from ..model import not_applicable as _na
+
+
+@check("5.1.2.1")
+def per_user_mfa_disabled(raw):
+    rows = raw.list("graph.perUserMfa")
+    on = sorted(r.get("userPrincipalName") for r in rows if (r.get("perUserMfaState") or "disabled").lower() != "disabled")
+    ev = {"usersChecked": len(rows), "perUserMfaEnabledOrEnforced": on}
+    expected = "perUserMfaState = disabled voor alle gebruikers (MFA via Conditional Access)"
+    if on:
+        return failed(f"Per-gebruiker-MFA actief voor {len(on)} gebruiker(s)", expected=expected, actual=on, evidence=ev)
+    return passed(f"Per-gebruiker-MFA uit voor alle {len(rows)} gebruikers", expected=expected, actual=[], evidence=ev)
+
+
+def _dir_setting(raw, name):
+    for s in raw.list("graph.directorySettings"):
+        if (s.get("displayName") or "").lower() == name.lower():
+            return s.get("values") or {}
+    return None
+
+
+def _truthy(v):
+    return str(v).lower() == "true"
+
+
+@check("5.1.3.4")
+def group_creation_restricted(raw):
+    vals = _dir_setting(raw, "Group.Unified")
+    val = (vals or {}).get("EnableGroupCreation", "true (standaard)")
+    ev = {"EnableGroupCreation": val, "GroupCreationAllowedGroupId": (vals or {}).get("GroupCreationAllowedGroupId")}
+    expected = "EnableGroupCreation = false in de directory-instelling Group.Unified"
+    if str(val).lower() == "false":
+        return passed("Gebruikers kunnen geen Microsoft 365-groepen maken", expected=expected, actual=ev, evidence=ev)
+    return failed("Gebruikers kunnen Microsoft 365-groepen maken", expected=expected, actual=ev, evidence=ev)
+
+
+def _drp(raw):
+    return raw.get("graph.deviceRegistrationPolicy") or {}
+
+
+def _membership(obj):
+    t = ((obj or {}).get("@odata.type") or "").lower()
+    if "all" in t:
+        return "all"
+    if "enumerated" in t:
+        return "selected"
+    if "no" in t:
+        return "none"
+    return t or "onbekend"
+
+
+@check("5.1.4.1")
+def device_join_restricted(raw):
+    who = _membership((_drp(raw).get("azureADJoin") or {}).get("allowedToJoin"))
+    ev = {"allowedToJoin": who}
+    if who in ("selected", "none"):
+        return passed(f"Apparaten koppelen is beperkt ({who})", expected="allowedToJoin = selected of none", actual=who, evidence=ev)
+    return failed(f"Alle gebruikers kunnen apparaten koppelen ({who})", expected="allowedToJoin = selected of none", actual=who, evidence=ev)
+
+
+@check("5.1.4.2")
+def device_quota(raw):
+    q = _drp(raw).get("userDeviceQuota")
+    mx = _param("max_devices_per_user")
+    ev = {"userDeviceQuota": q}
+    if q is not None and 0 < int(q) <= mx:
+        return passed(f"Maximaal {q} apparaten per gebruiker", expected=f"userDeviceQuota <= {mx}", actual=q, evidence=ev)
+    return failed(f"Maximaal aantal apparaten per gebruiker is {q}", expected=f"userDeviceQuota <= {mx}", actual=q, evidence=ev)
+
+
+@check("5.1.4.3")
+def ga_not_local_admin(raw):
+    val = ((_drp(raw).get("azureADJoin") or {}).get("localAdmins") or {}).get("enableGlobalAdmins")
+    ev = {"enableGlobalAdmins": val}
+    if val is False:
+        return passed("Global Administrators worden geen lokale beheerder", expected="enableGlobalAdmins = false", actual=val, evidence=ev)
+    return failed("Global Administrators worden lokale beheerder bij Entra join", expected="enableGlobalAdmins = false", actual=val, evidence=ev)
+
+
+@check("5.1.4.4")
+def local_admin_limited(raw):
+    who = _membership(((_drp(raw).get("azureADJoin") or {}).get("localAdmins") or {}).get("registeringUsers"))
+    ev = {"registeringUsers": who}
+    expected = "registeringUsers = selected of none"
+    if who in ("selected", "none"):
+        return passed(f"Lokale beheerrechten bij Entra join zijn beperkt ({who})", expected=expected, actual=who, evidence=ev)
+    return failed("Elke gebruiker die een apparaat koppelt wordt lokale beheerder", expected=expected, actual=who, evidence=ev)
+
+
+@check("5.1.4.5")
+def laps_enabled(raw):
+    val = (_drp(raw).get("localAdminPassword") or {}).get("isEnabled")
+    ev = {"localAdminPassword.isEnabled": val}
+    if val is True:
+        return passed("Windows LAPS is ingeschakeld in Entra ID", expected="localAdminPassword.isEnabled = true", actual=val, evidence=ev)
+    return failed("Windows LAPS is niet ingeschakeld in Entra ID", expected="localAdminPassword.isEnabled = true", actual=val, evidence=ev)
+
+
+def _iso_days(d):
+    m = _re.fullmatch(r"P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T.*)?", d or "")
+    if not m:
+        return None
+    y, mo, dd = (int(x or 0) for x in m.groups())
+    return y * 365 + mo * 30 + dd
+
+
+def _app_restriction(raw, kind, restriction):
+    pol = raw.get("graph.appManagementPolicy") or {}
+    rs = ((pol.get("applicationRestrictions") or {}).get(kind) or [])
+    hit = next((r for r in rs if (r.get("restrictionType") or "").lower() == restriction.lower()), None)
+    enabled = pol.get("isEnabled") is True and hit is not None and (hit.get("state") or "enabled") == "enabled"
+    return pol.get("isEnabled"), hit, enabled
+
+
+def _app_check(raw, kind, restriction, label, max_days=None):
+    pol_on, hit, enabled = _app_restriction(raw, kind, restriction)
+    ev = {"policyEnabled": pol_on, "restriction": hit}
+    expected = f"Standaard app-beheerbeleid ingeschakeld met restrictie '{restriction}'" + (
+        f" van maximaal {max_days} dagen" if max_days else "")
+    if not enabled:
+        return failed(f"{label}: niet afgedwongen", expected=expected, actual=ev, evidence=ev)
+    if max_days:
+        days = _iso_days(hit.get("maxLifetime"))
+        if days is None or days > max_days:
+            return failed(f"{label}: maximale geldigheid is {hit.get('maxLifetime')}", expected=expected, actual=ev, evidence=ev)
+    return passed(f"{label}: afgedwongen", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.1.5.3")
+def app_password_addition_blocked(raw):
+    return _app_check(raw, "passwordCredentials", "passwordAddition", "Toevoegen van app-wachtwoorden geblokkeerd")
+
+
+@check("5.1.5.4")
+def app_password_lifetime(raw):
+    return _app_check(raw, "passwordCredentials", "passwordLifetime", "Geldigheid van app-wachtwoorden",
+                      _param("max_app_secret_lifetime_days"))
+
+
+@check("5.1.5.5")
+def app_custom_password_blocked(raw):
+    return _app_check(raw, "passwordCredentials", "customPasswordAddition", "Zelfgekozen app-wachtwoorden geblokkeerd")
+
+
+@check("5.1.5.6")
+def app_cert_lifetime(raw):
+    return _app_check(raw, "keyCredentials", "asymmetricKeyLifetime", "Geldigheid van app-certificaten",
+                      _param("max_app_cert_lifetime_days"))
+
+
+def _is_hybrid(raw):
+    org = raw.list("graph.organization")
+    return bool(org and org[0].get("onPremisesSyncEnabled"))
+
+
+@check("5.1.8.1")
+def password_hash_sync(raw):
+    if not _is_hybrid(raw):
+        return _na("Geen hybride identiteit (directorysynchronisatie staat uit)")
+    sync = raw.list("graph.onPremisesSynchronization")
+    feats = (sync[0].get("features") or {}) if sync else {}
+    val = feats.get("passwordSyncEnabled")
+    ev = {"passwordSyncEnabled": val}
+    if val is True:
+        return passed("Password hash sync staat aan", expected="passwordSyncEnabled = true", actual=val, evidence=ev)
+    return failed("Password hash sync staat uit", expected="passwordSyncEnabled = true", actual=val, evidence=ev)
+
+
+# ------------------------------------------------------------- 5.2.3.x aanvullend
+def _authenticator(raw):
+    pol = raw.get("graph.authenticationMethodsPolicy")
+    for m in pol.get("authenticationMethodConfigurations") or []:
+        if (m.get("id") or "").lower() == "microsoftauthenticator":
+            return m
+    return {}
+
+
+def _feature(m, name):
+    f = (m.get("featureSettings") or {}).get(name) or {}
+    return {"state": f.get("state"), "target": ((f.get("includeTarget") or {}).get("id"))}
+
+
+@check("5.2.3.1")
+def authenticator_mfa_fatigue(raw):
+    m = _authenticator(raw)
+    app, loc = _feature(m, "displayAppInformationRequiredState"), _feature(m, "displayLocationInformationRequiredState")
+    ev = {"authenticatorState": m.get("state"), "showAppName": app, "showLocation": loc}
+    expected = "Authenticator: app-naam en locatie tonen = enabled voor all_users"
+    ok = all(f["state"] == "enabled" and f["target"] in ("all_users", None) for f in (app, loc))
+    if ok:
+        return passed("Authenticator toont app-naam en locatie bij aanmeldverzoeken", expected=expected, actual=ev, evidence=ev)
+    return failed("Authenticator toont niet altijd app-naam en locatie", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.2.3.10")
+def authenticator_companion_disabled(raw):
+    f = _feature(_authenticator(raw), "companionAppAllowedState")
+    ev = {"companionAppAllowedState": f}
+    if f["state"] == "disabled":
+        return passed("Authenticator op companion-apps staat uit", expected="companionAppAllowedState = disabled", actual=f, evidence=ev)
+    return failed("Authenticator op companion-apps staat niet uit", expected="companionAppAllowedState = disabled", actual=f, evidence=ev)
+
+
+def _pw_rules(raw):
+    return _dir_setting(raw, "Password Rule Settings")
+
+
+@check("5.2.3.2")
+def custom_banned_passwords(raw):
+    v = _pw_rules(raw) or {}
+    lst = [x for x in str(v.get("BannedPasswordList") or "").replace("\t", ",").split(",") if x.strip()]
+    ev = {"EnableBannedPasswordCheck": v.get("EnableBannedPasswordCheck"), "BannedPasswordListCount": len(lst)}
+    expected = "EnableBannedPasswordCheck = true met een gevulde lijst"
+    if _truthy(v.get("EnableBannedPasswordCheck")) and lst:
+        return passed(f"Eigen lijst met {len(lst)} verboden wachtwoorden actief", expected=expected, actual=ev, evidence=ev)
+    return failed("Geen eigen lijst met verboden wachtwoorden actief", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.2.3.3")
+def onprem_password_protection(raw):
+    if not _is_hybrid(raw):
+        return _na("Geen hybride identiteit (directorysynchronisatie staat uit)")
+    v = _pw_rules(raw) or {}
+    ev = {"EnableBannedPasswordCheckOnPremises": v.get("EnableBannedPasswordCheckOnPremises"),
+          "BannedPasswordCheckOnPremisesMode": v.get("BannedPasswordCheckOnPremisesMode")}
+    expected = "EnableBannedPasswordCheckOnPremises = true en mode = Enforce"
+    if _truthy(ev["EnableBannedPasswordCheckOnPremises"]) and str(ev["BannedPasswordCheckOnPremisesMode"]).lower() == "enforce":
+        return passed("Wachtwoordbeveiliging voor on-premises AD staat aan (afgedwongen)", expected=expected, actual=ev, evidence=ev)
+    return failed("Wachtwoordbeveiliging voor on-premises AD staat uit of in auditmodus", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.2.3.8")
+def lockout_threshold(raw):
+    v = _pw_rules(raw) or {}
+    val = int(v.get("LockoutThreshold") or 10)  # standaard 10
+    mx = _param("lockout_threshold_max")
+    ev = {"LockoutThreshold": val, "default": "LockoutThreshold" not in v}
+    if val <= mx:
+        return passed(f"Vergrendeling na {val} mislukte pogingen", expected=f"LockoutThreshold <= {mx}", actual=val, evidence=ev)
+    return failed(f"Vergrendeling pas na {val} mislukte pogingen", expected=f"LockoutThreshold <= {mx}", actual=val, evidence=ev)
+
+
+@check("5.2.3.9")
+def lockout_duration(raw):
+    v = _pw_rules(raw) or {}
+    val = int(v.get("LockoutDurationInSeconds") or 60)  # standaard 60
+    mn = _param("lockout_duration_min_seconds")
+    ev = {"LockoutDurationInSeconds": val, "default": "LockoutDurationInSeconds" not in v}
+    if val >= mn:
+        return passed(f"Vergrendelingsduur {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)
+    return failed(f"Vergrendelingsduur slechts {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)

@@ -5,20 +5,21 @@
     voor de CIS-audit, met certificaatauthenticatie.
 
 .DESCRIPTION
-    Uit te voeren door (of samen met) een Global Administrator / Privileged Role
-    Administrator van de klant. Het script:
+    Alternatief voor de handmatige route uit docs/klant-handleiding-app-registratie.md: hetzelfde
+    resultaat, maar geautomatiseerd. Uit te voeren door (of samen met) een Global Administrator /
+    Privileged Role Administrator van de klant. Het script:
       1. maakt (optioneel) een zelfondertekend certificaat aan;
       2. maakt de app-registratie + service principal aan met alleen het publieke certificaat;
-      3. kent de leesrechten toe (admin consent) voor Microsoft Graph en Exchange Online;
+      3. kent de applicatierechten uit setup/permissions.json toe (admin consent);
       4. kent de Entra-rol 'Global Reader' toe (nodig voor Exchange Online en Teams PowerShell);
       5. schrijft een tenantconfiguratie naar config/tenants/<klant>.json.
 
-    Toegekende rechten (allemaal alleen-lezen):
-      Microsoft Graph (application): Directory.Read.All, Policy.Read.All, RoleManagement.Read.Directory,
-        Domain.Read.All, Organization.Read.All, AuditLog.Read.All, UserAuthenticationMethod.Read.All,
-        SharePointTenantSettings.Read.All
-      Exchange Online: Exchange.ManageAsApp (effectieve rechten worden begrensd door de rol Global Reader)
-      Entra-rol: Global Reader
+    Alle rechten zijn alleen-lezen, op één na: SharePoint Sites.FullControl.All. Daar bestaat
+    geen alleen-lezen-variant van die de SharePoint-tenantinstellingen kan lezen; de collector
+    voert uitsluitend Get-cmdlets uit. Met -SkipSharePoint wordt dit recht niet toegekend en
+    worden de betreffende 7.x-controls handmatig beoordeeld.
+
+    Fabric (9.1.x) is optioneel per klant en vergt stappen in de Fabric admin portal, zie de handleiding.
 
     Na de audit: setup/Remove-CisAuditApp.ps1 trekt alles weer in.
 
@@ -37,21 +38,18 @@ param(
     [int] $CertificateValidityDays = 90,
     [ValidateSet('L1', 'L2')] [string[]] $Levels = @('L1', 'L2'),
     [ValidateSet('E3', 'E5')] [string] $LicenseProfile = 'E5',
+    [switch] $SkipSharePoint,
+    [switch] $Fabric,
     [string] $ConfigDirectory = (Join-Path $PSScriptRoot '..' 'config' 'tenants')
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications, Microsoft.Graph.Identity.Governance -ErrorAction Stop
 
-$GraphAppId = '00000003-0000-0000-c000-000000000000'
-$ExchangeAppId = '00000002-0000-0ff1-ce00-000000000000'
-$GlobalReaderRoleId = 'f2ef992c-3afb-46b9-b7cf-a126ee74c451'
-$GraphPermissions = @(
-    'Directory.Read.All', 'Policy.Read.All', 'RoleManagement.Read.Directory', 'Domain.Read.All',
-    'Organization.Read.All', 'AuditLog.Read.All', 'UserAuthenticationMethod.Read.All',
-    'SharePointTenantSettings.Read.All'
-)
-$ExchangePermissions = @('Exchange.ManageAsApp')
+Import-Module (Join-Path $PSScriptRoot '..' 'collector' 'CisAudit.Common.psm1') -Force
+$perms = Get-CisRequiredPermissions
+$resources = @($perms.resources | Where-Object { -not ($SkipSharePoint -and $_.name -eq 'Office 365 SharePoint Online') })
+$GlobalReaderRoleId = ($perms.directoryRoles | Where-Object name -eq 'Global Reader').templateId
 
 # ---------------------------------------------------------------- certificaat
 if ($PSCmdlet.ParameterSetName -eq 'NewCert') {
@@ -84,28 +82,25 @@ function Get-AppRoleIds([string] $ResourceAppId, [string[]] $Names) {
     [pscustomobject]@{ ServicePrincipal = $sp; RoleIds = @($ids) }
 }
 
-$graph = Get-AppRoleIds $GraphAppId $GraphPermissions
-$exo = Get-AppRoleIds $ExchangeAppId $ExchangePermissions
+$grants = foreach ($r in $resources) { Get-AppRoleIds $r.appId @($r.applicationPermissions.value) }
 
 # ---------------------------------------------------------------- app-registratie
 $app = New-MgApplication -DisplayName $AppName -SignInAudience 'AzureADMyOrg' `
-    -Notes "Alleen-lezen toegang voor CIS Microsoft 365 audit ($Customer). Aangemaakt $(Get-Date -Format s). Verwijderen na afronding van de audit." `
+    -Notes "Toegang voor CIS Microsoft 365 audit ($Customer). Aangemaakt $(Get-Date -Format s). Verwijderen na afronding van de audit." `
     -KeyCredentials @(@{ Type = 'AsymmetricX509Cert'; Usage = 'Verify'; Key = $cert.RawData; DisplayName = $cert.Subject }) `
-    -RequiredResourceAccess @(
-        @{ ResourceAppId = $GraphAppId; ResourceAccess = @($graph.RoleIds | ForEach-Object { @{ Id = $_; Type = 'Role' } }) },
-        @{ ResourceAppId = $ExchangeAppId; ResourceAccess = @($exo.RoleIds | ForEach-Object { @{ Id = $_; Type = 'Role' } }) }
-    )
+    -RequiredResourceAccess @($grants | ForEach-Object {
+        @{ ResourceAppId = $_.ServicePrincipal.AppId; ResourceAccess = @($_.RoleIds | ForEach-Object { @{ Id = $_; Type = 'Role' } }) } })
 $sp = New-MgServicePrincipal -AppId $app.AppId
 Write-Host "App-registratie aangemaakt: $($app.DisplayName) (AppId $($app.AppId))"
 
 # ---------------------------------------------------------------- admin consent
-foreach ($res in @($graph, $exo)) {
+foreach ($res in $grants) {
     foreach ($roleId in $res.RoleIds) {
         New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $sp.Id -PrincipalId $sp.Id `
             -ResourceId $res.ServicePrincipal.Id -AppRoleId $roleId | Out-Null
     }
 }
-Write-Host "Toestemming verleend voor: $($GraphPermissions + $ExchangePermissions -join ', ')"
+Write-Host "Toestemming verleend voor: $(@($resources.applicationPermissions.value) -join ', ')"
 
 # ---------------------------------------------------------------- Global Reader
 New-MgRoleManagementDirectoryRoleAssignment -PrincipalId $sp.Id -RoleDefinitionId $GlobalReaderRoleId -DirectoryScopeId '/' | Out-Null
@@ -121,6 +116,8 @@ $config = [ordered]@{
     appId                 = $app.AppId
     certificateThumbprint = $cert.Thumbprint
     certificatePath       = $null
+    spoAdminUrl           = "https://$(($initialDomain -split '\.')[0])-admin.sharepoint.com"
+    fabric                = [bool]$Fabric
     levels                = $Levels
     licenseProfile        = $LicenseProfile
     createdAt             = (Get-Date).ToUniversalTime().ToString('s') + 'Z'
@@ -130,5 +127,6 @@ New-Item -ItemType Directory -Force -Path $ConfigDirectory | Out-Null
 $file = Join-Path $ConfigDirectory (($Customer -replace '[^\w\-]', '-').ToLower() + '.json')
 $config | ConvertTo-Json | Set-Content -Path $file -Encoding utf8
 Write-Host "Tenantconfiguratie opgeslagen: $file"
-Write-Host 'Let op: het kan enkele minuten duren voordat de rechten actief zijn.'
+Write-Host 'Let op: het kan enkele minuten duren voordat de rechten actief zijn. Controleer daarna met ./setup/Test-CisAuditAccess.ps1.'
+if ($Fabric) { Write-Host 'Fabric: voer nog de stappen in de Fabric admin portal uit (zie docs/klant-handleiding-app-registratie.md, stap 7).' -ForegroundColor Yellow }
 Disconnect-MgGraph | Out-Null

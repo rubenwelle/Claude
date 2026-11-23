@@ -64,7 +64,7 @@ def export_review(run_dir: Path) -> Path:
     for r, f in enumerate(doc["findings"], start=2):
         prev = existing.get("items", {}).get(f["id"], {})
         summary = f["summary"]
-        if f["status"] == "MANUAL" and f.get("manualInstructions"):
+        if f["status"] in ("MANUAL", "ERROR") and f.get("manualInstructions"):
             summary += "\n\nInstructie: " + f["manualInstructions"]
         values = {
             "ID": f["id"], "Control": f["title_nl"], "Niveau": f["level"], "Automatisch resultaat": f["status_nl"],

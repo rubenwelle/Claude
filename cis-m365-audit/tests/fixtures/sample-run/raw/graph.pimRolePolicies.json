@@ -1,0 +1,39 @@
+{
+  "dataset": "graph.pimRolePolicies",
+  "source": "GET /v1.0/policies/roleManagementPolicyAssignments (GA, PRA)",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "roleDefinitionId": "62e90394-69f5-4237-9190-012177145e10",
+      "rules": [
+        {
+          "id": "Approval_EndUser_Assignment",
+          "setting": {
+            "isApprovalRequired": true,
+            "approvalStages": [
+              {
+                "primaryApprovers": [
+                  {
+                    "@odata.type": "#microsoft.graph.singleUser"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "roleDefinitionId": "e8611ab8-c189-46e8-94e1-60213ab1f814",
+      "rules": [
+        {
+          "id": "Approval_EndUser_Assignment",
+          "setting": {
+            "isApprovalRequired": false,
+            "approvalStages": []
+          }
+        }
+      ]
+    }
+  ]
+}

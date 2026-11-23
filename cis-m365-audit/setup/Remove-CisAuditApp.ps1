@@ -34,3 +34,4 @@ if ($RemoveLocalCertificate -and $cfg.certificateThumbprint -and $IsWindows -ne 
     }
 }
 Write-Host "Vergeet niet de app ook uit de prullenbak (Deleted applications) te verwijderen als die direct definitief weg moet."
+Write-Host "Fabric gebruikt? Verwijder dan ook de beveiligingsgroep (bijv. 'CIS Audit - Fabric') of haal de service principal eruit."

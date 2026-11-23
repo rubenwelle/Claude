@@ -139,3 +139,38 @@ def calendar_external_sharing(raw):
         return failed(f"Agenda's kunnen extern gedeeld worden via {len(bad)} deelbeleid(sregel)s", expected=expected,
                       actual=bad, evidence={"policies": pols})
     return passed("Extern delen van agenda's is niet beschikbaar", expected=expected, actual=pols, evidence={"policies": pols})
+
+
+@check("1.3.4")
+def user_owned_apps(raw):
+    s = (raw.get("graph.adminAppsAndServices") or {}).get("settings") or {}
+    ev = {"isOfficeStoreEnabled": s.get("isOfficeStoreEnabled"), "isAppAndServicesTrialEnabled": s.get("isAppAndServicesTrialEnabled")}
+    expected = "isOfficeStoreEnabled = false en isAppAndServicesTrialEnabled = false"
+    if ev["isOfficeStoreEnabled"] is False and ev["isAppAndServicesTrialEnabled"] is False:
+        return passed("Gebruikers kunnen geen apps installeren of proefversies starten", expected=expected, actual=ev, evidence=ev)
+    return failed("Gebruikers kunnen zelf apps installeren of proefversies starten", expected=expected, actual=ev, evidence=ev)
+
+
+@check("1.3.5")
+def forms_phishing(raw):
+    s = (raw.get("graph.adminForms") or {}).get("settings") or {}
+    val = s.get("isInOrgFormsPhishingScanEnabled")
+    ev = {"isInOrgFormsPhishingScanEnabled": val}
+    if val is True:
+        return passed("Phishingbescherming voor Forms staat aan", expected="isInOrgFormsPhishingScanEnabled = true", actual=val, evidence=ev)
+    return failed("Phishingbescherming voor Forms staat uit", expected="isInOrgFormsPhishingScanEnabled = true", actual=val, evidence=ev)
+
+
+@check("1.3.9")
+def bookings_restricted(raw):
+    org = raw.get("exo.organizationConfig")
+    pols = [{"Identity": p.get("Identity"), "IsDefault": p.get("IsDefault"),
+             "BookingsMailboxCreationEnabled": p.get("BookingsMailboxCreationEnabled")} for p in raw.list("exo.owaMailboxPolicies")]
+    ev = {"BookingsEnabled": org.get("BookingsEnabled"), "owaPolicies": pols}
+    expected = "Bookings uit, of gedeelde Bookings-pagina's alleen via een apart OWA-beleid voor geselecteerde gebruikers"
+    if org.get("BookingsEnabled") is False:
+        return passed("Bookings staat organisatiebreed uit", expected=expected, actual=ev, evidence=ev)
+    default = next((p for p in pols if p["IsDefault"]), None)
+    if default and default["BookingsMailboxCreationEnabled"] is False:
+        return passed("Gedeelde Bookings-pagina's zijn beperkt tot geselecteerde gebruikers", expected=expected, actual=ev, evidence=ev)
+    return failed("Alle gebruikers kunnen gedeelde Bookings-pagina's maken", expected=expected, actual=ev, evidence=ev)

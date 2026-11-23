@@ -1,0 +1,9 @@
+{
+  "dataset": "graph.intuneSettings",
+  "source": "GET /v1.0/deviceManagement/settings",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "secureByDefault": false,
+    "deviceComplianceCheckinThresholdDays": 30
+  }
+}

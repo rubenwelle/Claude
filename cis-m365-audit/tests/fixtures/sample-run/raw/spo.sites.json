@@ -1,0 +1,22 @@
+{
+  "dataset": "spo.sites",
+  "source": "Get-PnPTenantSite -IncludeOneDriveSites",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Url": "https://contoso.sharepoint.com/sites/intranet",
+      "Template": "SITEPAGEPUBLISHING#0",
+      "DenyAddAndCustomizePages": "Enabled"
+    },
+    {
+      "Url": "https://contoso.sharepoint.com/sites/oud-project",
+      "Template": "STS#0",
+      "DenyAddAndCustomizePages": "Disabled"
+    },
+    {
+      "Url": "https://contoso-my.sharepoint.com/personal/jan_contoso_nl",
+      "Template": "SPSPERS#10",
+      "DenyAddAndCustomizePages": "Enabled"
+    }
+  ]
+}

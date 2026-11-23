@@ -223,3 +223,46 @@ def outbound_limits(raw):
 def teams_zap(raw):
     return setting_check(raw, "exo.teamsProtectionPolicy", {"ZapEnabled": True},
                          "Zero-hour auto purge voor Teams staat aan", "Zero-hour auto purge voor Teams staat uit")
+
+
+@check("2.1.11")
+def comprehensive_attachment_filter(raw):
+    from ..params import param
+    required = {t.lower() for t in param("blocked_attachment_types")}
+    rows = []
+    for p in _policies(raw, "exo.malwareFilterPolicies", True):
+        have = {str(t).lower() for t in (p.get("FileTypes") or [])}
+        rows.append({"Identity": p.get("Identity"), "EnableFileFilter": p.get("EnableFileFilter"),
+                     "missing": sorted(required - have), "count": len(have)})
+    bad = [r for r in rows if not r["EnableFileFilter"] or r["missing"]]
+    expected = f"Bijlagefilter aan met alle {len(required)} typen uit catalog/parameters.yaml"
+    if bad or not rows:
+        n = max((len(r["missing"]) for r in rows), default=len(required))
+        return failed(f"{n} bijlagetype(n) uit de CIS-lijst ontbreken", expected=expected, actual=rows, evidence={"policies": rows})
+    return passed("Alle bijlagetypen uit de CIS-lijst worden geblokkeerd", expected=expected, actual=[r["count"] for r in rows],
+                  evidence={"policies": rows})
+
+
+@check("2.4.2")
+def priority_accounts_strict(raw):
+    rules = raw.get("exo.presetPolicyRules") or {}
+    vips = sorted({(u.get("UserPrincipalName") or "").lower() for u in raw.list("exo.priorityAccounts")} - {""})
+
+    def strict(lst):
+        return [r for r in (lst or []) if "strict" in (r.get("Identity") or r.get("Name") or "").lower()
+                and (r.get("State") or "Enabled") == "Enabled"]
+    eop, atp = strict(rules.get("eop")), strict(rules.get("atp"))
+    ev = {"priorityAccounts": vips, "strictEop": eop, "strictAtp": atp}
+    expected = "Strikt preset-beleid (EOP en Defender) ingeschakeld voor alle prioriteitsaccounts"
+    if not vips:
+        return failed("Geen prioriteitsaccounts aangewezen", expected=expected, actual=ev, evidence=ev)
+    if not eop or not atp:
+        return failed("Strikt preset-beleid staat niet (volledig) aan", expected=expected, actual=ev, evidence=ev)
+    covered = {str(x).lower() for r in eop + atp for x in (r.get("SentTo") or [])}
+    groups = [g for r in eop + atp for g in (r.get("SentToMemberOf") or [])]
+    missing = [v for v in vips if v not in covered]
+    if missing and not groups:
+        return failed(f"{len(missing)} prioriteitsaccount(s) vallen niet onder het strikte beleid", expected=expected,
+                      actual=missing, evidence=ev)
+    note = " (deels via groepen; controleer het groepslidmaatschap)" if missing else ""
+    return passed(f"Strikt beleid geldt voor de {len(vips)} prioriteitsaccounts{note}", expected=expected, actual=ev, evidence=ev)

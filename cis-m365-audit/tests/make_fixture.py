@@ -144,6 +144,49 @@ datasets = {
          "AllowExternalNonTrustedMeetingChat": True, "AllowCloudRecording": True}]),
     "teams.clientConfiguration": ("Get-CsTeamsClientConfiguration", {"Identity": "Global", "AllowDropBox": False, "AllowBox": False,
         "AllowGoogleDrive": True, "AllowShareFile": False, "AllowEgnyte": False, "AllowEmailIntoChannel": True}),
+    # --- uitbreiding: Purview, Intune, PIM, SharePoint (PnP)
+    "graph.organization": ("GET /v1.0/organization", [{"id": "org", "onPremisesSyncEnabled": None}]),
+    "ipps.dlpPolicies": ("Get-DlpCompliancePolicy", [
+        {"Name": "DLP Financieel", "Mode": "Enable", "Enabled": True, "Workload": "Exchange, SharePoint, OneDriveForBusiness, Teams",
+         "TeamsLocation": ["All"]},
+        {"Name": "DLP Copilot test", "Mode": "TestWithoutNotifications", "Enabled": True, "Workload": "Applications",
+         "Locations": ["Microsoft 365 Copilot"]}]),
+    "ipps.labelPolicies": ("Get-LabelPolicy", [
+        {"Name": "Standaardlabels", "Enabled": True, "Labels": ["Openbaar", "Intern", "Vertrouwelijk"], "ExchangeLocation": ["All"]}]),
+    "graph.intuneSettings": ("GET /v1.0/deviceManagement/settings", {"secureByDefault": False, "deviceComplianceCheckinThresholdDays": 30}),
+    "graph.enrollmentRestrictions": ("GET /v1.0/deviceManagement/deviceEnrollmentConfigurations", [
+        {"@odata.type": "#microsoft.graph.deviceEnrollmentPlatformRestrictionsConfiguration", "priority": 0,
+         "androidRestriction": {"platformBlocked": False, "personalDeviceEnrollmentBlocked": True},
+         "androidForWorkRestriction": {"platformBlocked": False, "personalDeviceEnrollmentBlocked": True},
+         "iosRestriction": {"platformBlocked": False, "personalDeviceEnrollmentBlocked": True},
+         "macOSRestriction": {"platformBlocked": True},
+         "windowsRestriction": {"platformBlocked": False, "personalDeviceEnrollmentBlocked": False}}]),
+    "graph.roleAssignmentScheduleInstances": ("GET /v1.0/roleManagement/directory/roleAssignmentScheduleInstances", [
+        {"roleDefinitionId": GA, "assignmentType": "Assigned", "endDateTime": None,
+         "principal": {"userPrincipalName": "breakglass@contoso.onmicrosoft.com"}},
+        {"roleDefinitionId": GA, "assignmentType": "Activated", "endDateTime": "2026-11-23T13:00:00Z",
+         "principal": {"userPrincipalName": "admin@contoso.onmicrosoft.com"}}]),
+    "graph.roleEligibilitySchedules": ("GET /v1.0/roleManagement/directory/roleEligibilitySchedules", [
+        {"roleDefinitionId": GA, "principalId": "admin"}, {"roleDefinitionId": EXA, "principalId": "jan"}]),
+    "graph.pimRolePolicies": ("GET /v1.0/policies/roleManagementPolicyAssignments (GA, PRA)", [
+        {"roleDefinitionId": GA, "rules": [{"id": "Approval_EndUser_Assignment", "setting": {
+            "isApprovalRequired": True, "approvalStages": [{"primaryApprovers": [{"@odata.type": "#microsoft.graph.singleUser"}]}]}}]},
+        {"roleDefinitionId": "e8611ab8-c189-46e8-94e1-60213ab1f814", "rules": [
+            {"id": "Approval_EndUser_Assignment", "setting": {"isApprovalRequired": False, "approvalStages": []}}]}]),
+    "graph.accessReviews": ("GET /v1.0/identityGovernance/accessReviews/definitions", [
+        {"displayName": "Kwartaalreview gasten", "status": "InProgress",
+         "scope": {"query": "/groups/g1/transitiveMembers/microsoft.graph.user/?$filter=(userType eq 'Guest')"},
+         "settings": {"recurrence": {"pattern": {"type": "absoluteMonthly", "interval": 3}}, "autoApplyDecisionsEnabled": True}}]),
+    "spo.tenant": ("Get-PnPTenant", {
+        "EnableAzureADB2BIntegration": True, "OneDriveSharingCapability": "ExternalUserSharingOnly",
+        "DefaultSharingLinkType": "Internal", "DefaultLinkPermission": "View",
+        "GuestSharingGroupAllowListInTenantByPrincipalIdentity": [], "WhoCanShareAllowListInTenant": "",
+        "ExternalUserExpirationRequired": True, "ExternalUserExpireInDays": 30,
+        "EmailAttestationRequired": True, "EmailAttestationReAuthDays": 30, "DisallowInfectedFileDownload": True}),
+    "spo.sites": ("Get-PnPTenantSite -IncludeOneDriveSites", [
+        {"Url": "https://contoso.sharepoint.com/sites/intranet", "Template": "SITEPAGEPUBLISHING#0", "DenyAddAndCustomizePages": "Enabled"},
+        {"Url": "https://contoso.sharepoint.com/sites/oud-project", "Template": "STS#0", "DenyAddAndCustomizePages": "Disabled"},
+        {"Url": "https://contoso-my.sharepoint.com/personal/jan_contoso_nl", "Template": "SPSPERS#10", "DenyAddAndCustomizePages": "Enabled"}]),
 }
 # teams.federationConfiguration ontbreekt bewust: simuleert een fout bij het ophalen
 
@@ -157,9 +200,12 @@ log = {"datasets": [{"dataset": n, "source": s, "success": True, "startedAt": T,
 log["datasets"].append({"dataset": "teams.federationConfiguration", "source": "Get-CsTenantFederationConfiguration",
                         "success": False, "startedAt": T, "durationMs": 30000,
                         "error": "Connect-MicrosoftTeams: rol ontbreekt voor de app-registratie"})
+log["datasets"].append({"dataset": "fabric.tenantSettings", "source": "Fabric admin API", "success": False,
+                        "startedAt": T, "durationMs": 0,
+                        "error": "Fabric niet ingeschakeld voor deze klant (fabric = false in de tenantconfiguratie)"})
 (OUT / "collection-log.json").write_text(json.dumps(log, indent=2) + "\n", encoding="utf-8")
 (OUT / "run.json").write_text(json.dumps({
     "customer": "Contoso BV", "tenantId": "00000000-0000-0000-0000-000000000000", "tenantDomain": "contoso.onmicrosoft.com",
     "levels": ["L1", "L2"], "licenseProfile": "E5", "startedAt": T, "finishedAt": "2026-11-23T09:04:12+00:00",
-    "operator": "auditor@voorbeeld.nl", "collectorVersion": "0.1.0"}, indent=2) + "\n", encoding="utf-8")
+    "operator": "auditor@voorbeeld.nl", "collectorVersion": "0.2.0"}, indent=2) + "\n", encoding="utf-8")
 print(f"Voorbeeldrun geschreven naar {OUT}")
