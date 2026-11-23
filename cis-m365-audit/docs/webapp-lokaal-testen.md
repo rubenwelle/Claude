@@ -28,6 +28,27 @@ Een eigen account maken:
 docker compose -f docker-compose.local.yml exec web python -m webapp create-user ruben --admin --name "Ruben"
 ```
 
+## Bereikbaar op het IP van een VM (bijvoorbeeld VMware)
+
+Draai je Docker in een Linux-VM en wil je de webapp vanaf je werkstation openen via het IP van de VM:
+
+```bash
+ip -4 addr show | grep inet                       # IP van de VM opzoeken, bijv. 192.168.56.10
+export CIS_LOCAL_BIND=0.0.0.0
+export CIS_LOCAL_BASE_URL=http://192.168.56.10:8001
+docker compose -f docker-compose.local.yml up -d
+```
+
+Open daarna `http://192.168.56.10:8001` op je werkstation. Zet de twee `export`-regels in je
+`~/.bashrc` als je ze niet elke keer wilt typen. Staat er een firewall op de VM, open dan poort 8001
+(`sudo ufw allow 8001/tcp`). De webapp is zo bereikbaar voor iedereen die het IP van de VM kan
+bereiken; bij VMware NAT of host-only is dat alleen je eigen werkstation.
+
+Let op voor een echte testtenant: Microsoft staat `http://` alleen toe voor `localhost`. De terugkeer
+na de toestemmingslink en het inloggen met Microsoft werken dus niet op `http://<vm-ip>`. Gebruik
+daarvoor de VM-opzet met HTTPS uit `docs/webapp-installatie.md` (Caddy met `tls internal`), of open de
+webapp via `localhost` op de VM zelf.
+
 ## Met een echte testtenant
 
 1. Maak de app-registratie in jullie tenant met `http://localhost:8001` als adres (http mag voor
