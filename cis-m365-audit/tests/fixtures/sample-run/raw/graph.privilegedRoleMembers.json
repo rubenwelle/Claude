@@ -13,7 +13,12 @@
           "userPrincipalName": "admin@contoso.onmicrosoft.com",
           "onPremisesSyncEnabled": false,
           "accountEnabled": true,
-          "userType": "Member"
+          "userType": "Member",
+          "assignedLicenses": [
+            {
+              "skuId": "eec0eb4f-6444-4f95-aba0-50c24d67f998"
+            }
+          ]
         },
         {
           "@odata.type": "#microsoft.graph.user",
@@ -21,7 +26,8 @@
           "userPrincipalName": "breakglass@contoso.onmicrosoft.com",
           "onPremisesSyncEnabled": false,
           "accountEnabled": true,
-          "userType": "Member"
+          "userType": "Member",
+          "assignedLicenses": []
         }
       ]
     },
@@ -35,7 +41,12 @@
           "userPrincipalName": "jan@contoso.nl",
           "onPremisesSyncEnabled": true,
           "accountEnabled": true,
-          "userType": "Member"
+          "userType": "Member",
+          "assignedLicenses": [
+            {
+              "skuId": "06ebc4ee-1bb5-47dd-8120-11324bc54e06"
+            }
+          ]
         }
       ]
     }

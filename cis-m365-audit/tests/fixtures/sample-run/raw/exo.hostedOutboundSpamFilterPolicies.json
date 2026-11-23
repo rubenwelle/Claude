@@ -5,7 +5,14 @@
   "data": [
     {
       "Identity": "Default",
-      "AutoForwardingMode": "Off"
+      "IsDefault": true,
+      "AutoForwardingMode": "Off",
+      "BccSuspiciousOutboundMail": false,
+      "NotifyOutboundSpam": true,
+      "RecipientLimitExternalPerHour": 0,
+      "RecipientLimitInternalPerHour": 0,
+      "RecipientLimitPerDay": 0,
+      "ActionWhenThresholdReached": "BlockUserForToday"
     }
   ]
 }

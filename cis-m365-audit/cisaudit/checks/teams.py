@@ -1,5 +1,5 @@
 from ..model import failed, passed
-from . import check
+from . import check, labelled, setting_check
 
 
 def _global(raw, name):
@@ -44,3 +44,84 @@ def teams_lobby_bypass(raw):
     if ok:
         return passed(f"Lobby-bypass beperkt ({val})", expected=expected, actual=val, evidence=ev)
     return failed(f"Lobby-bypass te ruim ({val})", expected=expected, actual=val, evidence=ev)
+
+
+def _meeting(raw, field, want, ok, bad):
+    return setting_check(raw, "teams.meetingPolicies", {field: want}, ok + " (Global-beleid)", bad + " (Global-beleid)", policy="Global")
+
+
+@check("8.1.1")
+def teams_cloud_storage(raw):
+    return setting_check(raw, "teams.clientConfiguration",
+                         {k: False for k in ("AllowDropBox", "AllowBox", "AllowGoogleDrive", "AllowShareFile", "AllowEgnyte")},
+                         "Externe cloudopslag in Teams is uitgeschakeld",
+                         "Externe cloudopslag toegestaan; controleer of dit goedgekeurde diensten zijn")
+
+
+@check("8.1.2")
+def teams_email_into_channel(raw):
+    return setting_check(raw, "teams.clientConfiguration", {"AllowEmailIntoChannel": False},
+                         "E-mail naar kanalen staat uit", "E-mail naar kanalen staat aan")
+
+
+@check("8.2.2")
+def teams_unmanaged_users(raw):
+    return setting_check(raw, "teams.federationConfiguration", {"AllowTeamsConsumer": False},
+                         "Communicatie met onbeheerde Teams-gebruikers staat uit", "Communicatie met onbeheerde Teams-gebruikers staat aan")
+
+
+@check("8.2.3")
+def teams_unmanaged_inbound(raw):
+    f = raw.get("teams.federationConfiguration")
+    ev = {"AllowTeamsConsumer": f.get("AllowTeamsConsumer"), "AllowTeamsConsumerInbound": f.get("AllowTeamsConsumerInbound")}
+    expected = "AllowTeamsConsumerInbound = False (of AllowTeamsConsumer = False)"
+    if f.get("AllowTeamsConsumer") is False or f.get("AllowTeamsConsumerInbound") is False:
+        return passed("Onbeheerde Teams-gebruikers kunnen geen gesprek starten", expected=expected, actual=ev, evidence=ev)
+    return failed("Onbeheerde Teams-gebruikers kunnen een gesprek starten", expected=expected, actual=ev, evidence=ev)
+
+
+@check("8.2.4")
+def teams_trial_tenants(raw):
+    return setting_check(raw, "teams.federationConfiguration", {"ExternalAccessWithTrialTenants": "Blocked"},
+                         "Communicatie met proeftenants is geblokkeerd", "Communicatie met proeftenants is niet geblokkeerd")
+
+
+@check("8.5.2")
+def teams_anonymous_start(raw):
+    return _meeting(raw, "AllowAnonymousUsersToStartMeeting", False, "Anonieme gebruikers kunnen geen vergadering starten",
+                    "Anonieme gebruikers kunnen een vergadering starten")
+
+
+@check("8.5.4")
+def teams_pstn_lobby(raw):
+    return _meeting(raw, "AllowPSTNUsersToBypassLobby", False, "Inbellers wachten in de lobby", "Inbellers slaan de lobby over")
+
+
+@check("8.5.5")
+def teams_anonymous_chat(raw):
+    return _meeting(raw, "MeetingChatEnabledType",
+                    labelled("EnabledExceptAnonymous of Disabled", lambda v: v not in (None, "Enabled")),
+                    "Anonieme gebruikers kunnen niet chatten", "Anonieme gebruikers kunnen chatten")
+
+
+@check("8.5.6")
+def teams_presenters(raw):
+    return _meeting(raw, "DesignatedPresenterRoleMode", "OrganizerOnlyUserOverride",
+                    "Alleen organisatoren presenteren", "Ook andere deelnemers kunnen presenteren")
+
+
+@check("8.5.7")
+def teams_external_control(raw):
+    return _meeting(raw, "AllowExternalParticipantGiveRequestControl", False,
+                    "Externe deelnemers kunnen geen besturing geven of vragen", "Externe deelnemers kunnen besturing geven of vragen")
+
+
+@check("8.5.8")
+def teams_external_chat(raw):
+    return _meeting(raw, "AllowExternalNonTrustedMeetingChat", False,
+                    "Chat in niet-vertrouwde externe vergaderingen staat uit", "Chat in niet-vertrouwde externe vergaderingen staat aan")
+
+
+@check("8.5.9")
+def teams_recording(raw):
+    return _meeting(raw, "AllowCloudRecording", False, "Opnemen staat standaard uit", "Opnemen staat standaard aan")

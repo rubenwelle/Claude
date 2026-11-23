@@ -1,0 +1,9 @@
+{
+  "dataset": "exo.teamsProtectionPolicy",
+  "source": "Get-TeamsProtectionPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "Identity": "Teams Protection Policy",
+    "ZapEnabled": true
+  }
+}

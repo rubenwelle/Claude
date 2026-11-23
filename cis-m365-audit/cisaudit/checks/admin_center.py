@@ -82,3 +82,60 @@ def customer_lockbox(raw):
     if val is True:
         return passed("Customer Lockbox staat aan", expected="CustomerLockBoxEnabled = True", actual=val, evidence=ev)
     return failed("Customer Lockbox staat uit", expected="CustomerLockBoxEnabled = True", actual=val, evidence=ev)
+
+
+@check("1.1.4")
+def admin_license_footprint(raw):
+    skus = {s.get("skuId"): s.get("skuPartNumber") for s in raw.list("graph.subscribedSkus")}
+    rows = []
+    seen = set()
+    for role, m in _role_members(raw):
+        if m.get("@odata.type", "#microsoft.graph.user") != "#microsoft.graph.user" or m.get("id") in seen:
+            continue
+        seen.add(m.get("id"))
+        names = [skus.get(l.get("skuId"), l.get("skuId")) for l in (m.get("assignedLicenses") or [])]
+        heavy = [n for n in names if not str(n).upper().startswith("AAD_PREMIUM")]
+        rows.append({"user": m.get("userPrincipalName"), "licenses": names, "notAllowed": heavy})
+    bad = [r for r in rows if r["notAllowed"]]
+    expected = "Beheeraccounts hebben geen licentie of alleen Entra ID P1/P2"
+    if bad:
+        return failed(f"{len(bad)} beheeraccount(s) met productiviteitslicentie", expected=expected, actual=bad,
+                      evidence={"admins": rows})
+    return passed(f"Geen productiviteitslicenties op {len(rows)} beheeraccount(s)", expected=expected, actual=rows,
+                  evidence={"admins": rows})
+
+
+@check("1.2.1")
+def public_groups(raw):
+    groups = raw.list("graph.groups")
+    public = sorted(g.get("displayName") for g in groups if (g.get("visibility") or "").lower() == "public")
+    ev = {"m365Groups": len(groups), "publicGroups": public}
+    expected = "Geen openbare Microsoft 365-groepen, tenzij aantoonbaar goedgekeurd"
+    if public:
+        return failed(f"{len(public)} openbare groep(en); controleer of deze goedgekeurd zijn", expected=expected,
+                      actual=public, evidence=ev)
+    return passed(f"Geen openbare groepen ({len(groups)} groepen)", expected=expected, actual=[], evidence=ev)
+
+
+@check("1.3.2")
+def idle_session_timeout(raw):
+    idle = raw.get("graph.sharepointSettings").get("idleSessionSignOut") or {}
+    ev = {"idleSessionSignOut": idle}
+    expected = "Idle session timeout ingeschakeld, maximaal 3 uur (10800 s)"
+    secs = idle.get("signOutAfterInSeconds") or 0
+    if idle.get("isEnabled") and 0 < secs <= 10800:
+        return passed(f"Idle session timeout na {secs // 60} minuten (controleer ook het bijbehorende CA-beleid)",
+                      expected=expected, actual=idle, evidence=ev)
+    return failed("Idle session timeout uit of langer dan 3 uur", expected=expected, actual=idle, evidence=ev)
+
+
+@check("1.3.3")
+def calendar_external_sharing(raw):
+    pols = [{"Identity": p.get("Identity"), "Enabled": p.get("Enabled"), "Default": p.get("Default"),
+             "Domains": p.get("Domains") or []} for p in raw.list("exo.sharingPolicies")]
+    bad = [p for p in pols if p["Enabled"] and any(str(d).split(":")[0] in ("*", "Anonymous") for d in p["Domains"])]
+    expected = "Geen ingeschakeld deelbeleid dat agenda's met alle domeinen of anoniem deelt"
+    if bad:
+        return failed(f"Agenda's kunnen extern gedeeld worden via {len(bad)} deelbeleid(sregel)s", expected=expected,
+                      actual=bad, evidence={"policies": pols})
+    return passed("Extern delen van agenda's is niet beschikbaar", expected=expected, actual=pols, evidence={"policies": pols})

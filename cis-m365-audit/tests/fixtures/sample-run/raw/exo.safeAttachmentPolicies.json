@@ -1,0 +1,12 @@
+{
+  "dataset": "exo.safeAttachmentPolicies",
+  "source": "Get-SafeAttachmentPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Name": "Built-In Protection Policy",
+      "Enable": true,
+      "Action": "Block"
+    }
+  ]
+}

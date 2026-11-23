@@ -68,3 +68,35 @@ def test_forwarding_rule_detected(tmp_path):
                    exo__hostedOutboundSpamFilterPolicies=[{"Identity": "Default", "AutoForwardingMode": "Off"}],
                    exo__transportRules=[{"Name": "fwd", "State": "Enabled", "RedirectMessageTo": ["x@gmail.com"]}])
     assert REGISTRY["6.2.1"](raw).status == "FAIL"
+
+
+def test_risk_based_mfa_is_not_mfa_for_all(tmp_path):
+    raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
+        ca(conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                       "signInRiskLevels": ["high"]})])
+    assert REGISTRY["5.2.2.2"](raw).status == "FAIL"
+    assert REGISTRY["5.2.2.1"](raw).status == "FAIL"
+
+
+def test_setting_check_global_policy(tmp_path):
+    raw = make_raw(tmp_path, teams__meetingPolicies=[
+        {"Identity": "Tag:Strict", "AllowCloudRecording": False},
+        {"Identity": "Global", "AllowCloudRecording": True}])
+    assert REGISTRY["8.5.9"](raw).status == "FAIL"
+
+
+def test_guest_role_ids(tmp_path):
+    raw = make_raw(tmp_path, graph__authorizationPolicy={"guestUserRoleId": "a0b1b346-4d3e-4e8b-98f8-753987be4970"})
+    assert REGISTRY["5.1.6.2"](raw).status == "FAIL"
+
+
+def test_all_automated_checks_report_error_without_data(tmp_path):
+    """Iedere check moet zonder data netjes MissingDataset opgooien (wordt status ERROR), niet crashen."""
+    from cisaudit.catalog import load_catalog
+    from cisaudit.engine import _run_control
+    raw = make_raw(tmp_path)
+    for c in load_catalog().controls:
+        r = _run_control(c, raw)
+        assert r.status in ("ERROR", "MANUAL", "NOT_APPLICABLE"), c.id
+        if r.status == "ERROR":
+            assert r.summary.startswith("Gegevens niet beschikbaar"), f"{c.id}: {r.summary}"

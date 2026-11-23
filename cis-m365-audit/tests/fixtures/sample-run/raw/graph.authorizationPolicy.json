@@ -3,8 +3,12 @@
   "source": "GET /v1.0/policies/authorizationPolicy",
   "collectedAt": "2026-11-23T09:00:00+00:00",
   "data": {
+    "guestUserRoleId": "10dae51f-b6af-4016-8d66-8c2a99b929b3",
+    "allowInvitesFrom": "everyone",
     "defaultUserRolePermissions": {
       "allowedToCreateTenants": false,
+      "allowedToCreateApps": true,
+      "allowedToReadBitlockerKeysForOwnedDevice": false,
       "permissionGrantPoliciesAssigned": [
         "ManagePermissionGrantsForSelf.microsoft-user-default-low"
       ]

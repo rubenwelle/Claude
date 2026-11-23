@@ -1,0 +1,9 @@
+{
+  "dataset": "exo.externalInOutlook",
+  "source": "Get-ExternalInOutlook",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "Identity": "contoso",
+    "Enabled": false
+  }
+}

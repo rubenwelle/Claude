@@ -9,17 +9,22 @@ GA = "62e90394-69f5-4237-9190-012177145e10"
 EXA = "29232cdf-9323-42fd-ade2-1d097af3e4de"
 
 
-def u(upn, synced=False, enabled=True, uid=None):
+E5 = "06ebc4ee-1bb5-47dd-8120-11324bc54e06"
+P2 = "eec0eb4f-6444-4f95-aba0-50c24d67f998"
+
+
+def u(upn, synced=False, enabled=True, uid=None, lic=()):
     return {"@odata.type": "#microsoft.graph.user", "id": uid or upn, "userPrincipalName": upn,
-            "onPremisesSyncEnabled": synced, "accountEnabled": enabled, "userType": "Member"}
+            "onPremisesSyncEnabled": synced, "accountEnabled": enabled, "userType": "Member",
+            "assignedLicenses": [{"skuId": s} for s in lic]}
 
 
 datasets = {
     "graph.privilegedRoleMembers": ("GET /v1.0/directoryRoles?$expand=members", [
         {"roleTemplateId": GA, "roleDisplayName": "Global Administrator",
-         "members": [u("admin@contoso.onmicrosoft.com"), u("breakglass@contoso.onmicrosoft.com")]},
+         "members": [u("admin@contoso.onmicrosoft.com", lic=[P2]), u("breakglass@contoso.onmicrosoft.com")]},
         {"roleTemplateId": EXA, "roleDisplayName": "Exchange Administrator",
-         "members": [u("jan@contoso.nl", synced=True)]},
+         "members": [u("jan@contoso.nl", synced=True, lic=[E5])]},
     ]),
     "graph.users": ("GET /v1.0/users", [
         u("admin@contoso.onmicrosoft.com"), u("breakglass@contoso.onmicrosoft.com"), u("jan@contoso.nl", True),
@@ -42,6 +47,20 @@ datasets = {
          "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
                         "clientAppTypes": ["all"]},
          "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}},
+        {"id": "ca-4", "displayName": "CA004 Phishingbestendige MFA beheerders", "state": "enabled",
+         "conditions": {"users": {"includeRoles": [GA]}, "applications": {"includeApplications": ["All"]}},
+         "grantControls": {"operator": "OR", "builtInControls": [],
+                           "authenticationStrength": {"id": "00000000-0000-0000-0000-000000000004"}},
+         "sessionControls": {"signInFrequency": {"isEnabled": True, "type": "hours", "value": 4},
+                             "persistentBrowser": {"isEnabled": True, "mode": "never"}}},
+        {"id": "ca-5", "displayName": "CA005 Blokkeer device code flow", "state": "enabled",
+         "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                        "authenticationFlows": {"transferMethods": "deviceCodeFlow,authenticationTransfer"}},
+         "grantControls": {"operator": "OR", "builtInControls": ["block"]}},
+        {"id": "ca-6", "displayName": "CA006 Aanmeldrisico", "state": "enabled",
+         "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                        "signInRiskLevels": ["high", "medium"]},
+         "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}},
         {"id": "ca-3", "displayName": "CA003 Blokkeer legacy auth", "state": "enabled",
          "conditions": {"users": {"includeUsers": ["All"], "excludeUsers": ["breakglass"]},
                         "applications": {"includeApplications": ["All"]},
@@ -49,7 +68,9 @@ datasets = {
          "grantControls": {"operator": "OR", "builtInControls": ["block"]}},
     ]),
     "graph.authorizationPolicy": ("GET /v1.0/policies/authorizationPolicy", {
-        "defaultUserRolePermissions": {"allowedToCreateTenants": False,
+        "guestUserRoleId": "10dae51f-b6af-4016-8d66-8c2a99b929b3", "allowInvitesFrom": "everyone",
+        "defaultUserRolePermissions": {"allowedToCreateTenants": False, "allowedToCreateApps": True,
+                                       "allowedToReadBitlockerKeysForOwnedDevice": False,
                                        "permissionGrantPoliciesAssigned": ["ManagePermissionGrantsForSelf.microsoft-user-default-low"]}}),
     "graph.userRegistrationDetails": ("GET /v1.0/reports/authenticationMethods/userRegistrationDetails", [
         {"userPrincipalName": "admin@contoso.onmicrosoft.com", "userType": "member", "isMfaCapable": True},
@@ -59,20 +80,55 @@ datasets = {
     ]),
     "graph.sharepointSettings": ("GET /v1.0/admin/sharepoint/settings", {
         "sharingCapability": "externalUserAndGuestSharing", "isLegacyAuthProtocolsEnabled": False,
-        "sharingDomainRestrictionMode": "none", "sharingAllowedDomainList": [], "sharingBlockedDomainList": []}),
+        "sharingDomainRestrictionMode": "none", "sharingAllowedDomainList": [], "sharingBlockedDomainList": [],
+        "isResharingByExternalUsersEnabled": False,
+        "idleSessionSignOut": {"isEnabled": True, "signOutAfterInSeconds": 3600, "warnAfterInSeconds": 3300}}),
+    "graph.subscribedSkus": ("GET /v1.0/subscribedSkus", [
+        {"skuId": E5, "skuPartNumber": "SPE_E5"}, {"skuId": P2, "skuPartNumber": "AAD_PREMIUM_P2"}]),
+    "graph.groups": ("GET /v1.0/groups", [
+        {"id": "g1", "displayName": "Marketing", "visibility": "Private"},
+        {"id": "g2", "displayName": "Iedereen", "visibility": "Public"}]),
+    "graph.adminConsentRequestPolicy": ("GET /v1.0/policies/adminConsentRequestPolicy", {
+        "isEnabled": True, "reviewers": [{"query": "/v1.0/users/admin"}]}),
+    "graph.authenticationMethodsPolicy": ("GET /v1.0/policies/authenticationMethodsPolicy", {
+        "authenticationMethodConfigurations": [{"id": "Sms", "state": "enabled"}, {"id": "Voice", "state": "disabled"},
+                                               {"id": "Email", "state": "disabled"}, {"id": "Fido2", "state": "enabled"}],
+        "systemCredentialPreferences": {"state": "enabled", "includeTargets": [{"id": "all_users"}]}}),
     "exo.organizationConfig": ("Get-OrganizationConfig", {
-        "CustomerLockBoxEnabled": False, "AuditDisabled": False, "OAuth2ClientProfileEnabled": True}),
+        "CustomerLockBoxEnabled": False, "AuditDisabled": False, "OAuth2ClientProfileEnabled": True,
+        "MailTipsAllTipsEnabled": True, "MailTipsExternalRecipientsTipsEnabled": True, "MailTipsGroupMetricsEnabled": True,
+        "MailTipsLargeAudienceThreshold": 25, "RejectDirectSend": False}),
+    "exo.transportConfig": ("Get-TransportConfig", {"SmtpClientAuthenticationDisabled": True}),
+    "exo.sharingPolicies": ("Get-SharingPolicy", [
+        {"Identity": "Default Sharing Policy", "Enabled": True, "Default": True, "Domains": ["Anonymous:CalendarSharingFreeBusySimple"]}]),
+    "exo.safeLinksPolicies": ("Get-SafeLinksPolicy", []),
+    "exo.safeAttachmentPolicies": ("Get-SafeAttachmentPolicy", [{"Name": "Built-In Protection Policy", "Enable": True, "Action": "Block"}]),
+    "exo.atpPolicyForO365": ("Get-AtpPolicyForO365", {"EnableATPForSPOTeamsODB": True, "EnableSafeDocs": True, "AllowSafeDocsOpen": False}),
+    "exo.antiPhishPolicies": ("Get-AntiPhishPolicy", [{"Identity": "Office365 AntiPhish Default", "Enabled": True, "PhishThresholdLevel": 1,
+        "EnableMailboxIntelligence": True, "EnableMailboxIntelligenceProtection": False, "EnableSpoofIntelligence": True,
+        "EnableTargetedUserProtection": False, "EnableOrganizationDomainsProtection": False}]),
+    "exo.hostedConnectionFilterPolicy": ("Get-HostedConnectionFilterPolicy", {"Identity": "Default", "IPAllowList": ["203.0.113.10"], "EnableSafeList": False}),
+    "exo.hostedContentFilterPolicies": ("Get-HostedContentFilterPolicy", [{"Identity": "Default", "AllowedSenderDomains": []}]),
+    "exo.teamsProtectionPolicy": ("Get-TeamsProtectionPolicy", {"Identity": "Teams Protection Policy", "ZapEnabled": True}),
+    "exo.mailboxAuditBypass": ("Get-MailboxAuditBypassAssociation", []),
+    "exo.externalInOutlook": ("Get-ExternalInOutlook", {"Identity": "contoso", "Enabled": False}),
+    "exo.roleAssignmentPolicies": ("Get-RoleAssignmentPolicy", [{"Identity": "Default Role Assignment Policy", "IsDefault": True,
+        "AssignedRoles": ["MyBaseOptions", "My Marketplace Apps", "My Custom Apps"]}]),
     "exo.adminAuditLogConfig": ("Get-AdminAuditLogConfig", {"UnifiedAuditLogIngestionEnabled": True}),
     "exo.sharedMailboxes": ("Get-EXOMailbox -RecipientTypeDetails SharedMailbox", [
         {"UserPrincipalName": "info@contoso.nl", "PrimarySmtpAddress": "info@contoso.nl", "ExternalDirectoryObjectId": "sm-1"},
         {"UserPrincipalName": "sales@contoso.nl", "PrimarySmtpAddress": "sales@contoso.nl", "ExternalDirectoryObjectId": "sm-2"},
     ]),
-    "exo.malwareFilterPolicies": ("Get-MalwareFilterPolicy", {"Identity": "Default", "EnableFileFilter": True}),
+    "exo.malwareFilterPolicies": ("Get-MalwareFilterPolicy", {"Identity": "Default", "IsDefault": True, "EnableFileFilter": True,
+        "EnableInternalSenderAdminNotifications": True, "InternalSenderAdminAddress": "security@contoso.nl"}),
     "exo.dkimSigningConfig": ("Get-DkimSigningConfig", [
         {"Domain": "contoso.nl", "Enabled": True}, {"Domain": "contoso-marketing.nl", "Enabled": False}]),
     "exo.hostedOutboundSpamFilterPolicies": ("Get-HostedOutboundSpamFilterPolicy", [
-        {"Identity": "Default", "AutoForwardingMode": "Off"}]),
-    "exo.transportRules": ("Get-TransportRule", []),
+        {"Identity": "Default", "IsDefault": True, "AutoForwardingMode": "Off", "BccSuspiciousOutboundMail": False,
+         "NotifyOutboundSpam": True, "RecipientLimitExternalPerHour": 0, "RecipientLimitInternalPerHour": 0,
+         "RecipientLimitPerDay": 0, "ActionWhenThresholdReached": "BlockUserForToday"}]),
+    "exo.transportRules": ("Get-TransportRule", [
+        {"Name": "Partner allowlist", "State": "Enabled", "SetSCL": -1, "SenderDomainIs": ["partner.nl"], "RedirectMessageTo": []}]),
     "exo.owaMailboxPolicies": ("Get-OwaMailboxPolicy", [
         {"Identity": "OwaMailboxPolicy-Default", "AdditionalStorageProvidersAvailable": True,
          "PersonalAccountsEnabled": False, "PersonalAccountCalendarsEnabled": False}]),
@@ -82,7 +138,12 @@ datasets = {
         "contoso-marketing.nl": {"txt": ["v=spf1 include:spf.protection.outlook.com include:mailchimp.com ~all"],
                                  "dmarc": ["v=DMARC1; p=none"]}}),
     "teams.meetingPolicies": ("Get-CsTeamsMeetingPolicy", [
-        {"Identity": "Global", "AllowAnonymousUsersToJoinMeeting": True, "AutoAdmittedUsers": "EveryoneInCompanyExcludingGuests"}]),
+        {"Identity": "Global", "AllowAnonymousUsersToJoinMeeting": True, "AutoAdmittedUsers": "EveryoneInCompanyExcludingGuests",
+         "AllowAnonymousUsersToStartMeeting": False, "AllowPSTNUsersToBypassLobby": False, "MeetingChatEnabledType": "Enabled",
+         "DesignatedPresenterRoleMode": "EveryoneUserOverride", "AllowExternalParticipantGiveRequestControl": False,
+         "AllowExternalNonTrustedMeetingChat": True, "AllowCloudRecording": True}]),
+    "teams.clientConfiguration": ("Get-CsTeamsClientConfiguration", {"Identity": "Global", "AllowDropBox": False, "AllowBox": False,
+        "AllowGoogleDrive": True, "AllowShareFile": False, "AllowEgnyte": False, "AllowEmailIntoChannel": True}),
 }
 # teams.federationConfiguration ontbreekt bewust: simuleert een fout bij het ophalen
 

@@ -1,5 +1,5 @@
 from ..model import failed, passed
-from . import check
+from . import check, labelled, setting_check
 
 RESTRICTED = {"disabled", "existingexternalusersharingonly", "externalusersharingonly"}
 
@@ -33,3 +33,13 @@ def spo_domain_allowlist(raw):
     if (mode or "").lower() == "allowlist":
         return passed("Extern delen beperkt tot een lijst met toegestane domeinen", expected=expected, actual=mode, evidence=ev)
     return failed(f"Geen domein-allowlist voor extern delen ({mode})", expected=expected, actual=mode, evidence=ev)
+
+
+@check("7.2.5")
+def guests_cannot_reshare(raw):
+    val = raw.get("graph.sharepointSettings").get("isResharingByExternalUsersEnabled")
+    ev = {"isResharingByExternalUsersEnabled": val}
+    expected = "isResharingByExternalUsersEnabled = false"
+    if val is False:
+        return passed("Gasten kunnen geen items van anderen delen", expected=expected, actual=val, evidence=ev)
+    return failed("Gasten kunnen items van anderen verder delen", expected=expected, actual=val, evidence=ev)

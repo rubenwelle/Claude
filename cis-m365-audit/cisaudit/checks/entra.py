@@ -46,6 +46,18 @@ def _requires_mfa(p):
     return len(controls) == 1 or (g.get("operator") or "OR") == "AND"
 
 
+def _unconditional(p):
+    """Geldt het beleid altijd (geen risico-, platform- of locatievoorwaarden)?"""
+    c = p.get("conditions") or {}
+    if c.get("signInRiskLevels") or c.get("userRiskLevels") or c.get("servicePrincipalRiskLevels"):
+        return False
+    if (c.get("platforms") or {}).get("includePlatforms") not in (None, [], ["all"]):
+        return False
+    if (c.get("locations") or {}).get("includeLocations") not in (None, [], ["All"]):
+        return False
+    return (c.get("clientAppTypes") or ["all"]) == ["all"]
+
+
 def _blocks(p):
     return "block" in ((p.get("grantControls") or {}).get("builtInControls") or [])
 
@@ -71,7 +83,8 @@ def _summary(p):
 
 @check("5.2.2.1")
 def mfa_admin_roles(raw):
-    pols = [p for p in raw.list("graph.conditionalAccessPolicies") if _enabled(p) and _all_apps(p) and _requires_mfa(p)]
+    pols = [p for p in raw.list("graph.conditionalAccessPolicies")
+            if _enabled(p) and _all_apps(p) and _requires_mfa(p) and _unconditional(p)]
     covered = set()
     used = []
     for p in pols:
@@ -95,7 +108,7 @@ def mfa_admin_roles(raw):
 @check("5.2.2.2")
 def mfa_all_users(raw):
     pols = [p for p in raw.list("graph.conditionalAccessPolicies")
-            if _enabled(p) and _all_apps(p) and _all_users(p) and _requires_mfa(p)]
+            if _enabled(p) and _all_apps(p) and _all_users(p) and _requires_mfa(p) and _unconditional(p)]
     expected = "Ingeschakeld CA-beleid: alle gebruikers, alle cloud-apps, MFA vereist"
     ev = {"matchingPolicies": [_summary(p) for p in pols]}
     if pols:
@@ -156,3 +169,102 @@ def user_consent_disabled(raw):
         return failed("Gebruikers kunnen zelf toestemming geven aan apps", expected=expected, actual=self_consent,
                       evidence=ev)
     return passed("Gebruikersconsent voor apps is uitgeschakeld", expected=expected, actual=grants, evidence=ev)
+
+
+def _user_perms(raw):
+    return raw.get("graph.authorizationPolicy").get("defaultUserRolePermissions") or {}
+
+
+@check("5.1.2.2")
+def users_cannot_register_apps(raw):
+    val = _user_perms(raw).get("allowedToCreateApps")
+    ev = {"allowedToCreateApps": val}
+    if val is False:
+        return passed("Gebruikers kunnen geen apps registreren", expected="allowedToCreateApps = false", actual=val, evidence=ev)
+    return failed("Gebruikers kunnen apps registreren", expected="allowedToCreateApps = false", actual=val, evidence=ev)
+
+
+@check("5.1.4.6")
+def bitlocker_self_service(raw):
+    val = _user_perms(raw).get("allowedToReadBitlockerKeysForOwnedDevice")
+    ev = {"allowedToReadBitlockerKeysForOwnedDevice": val}
+    expected = "allowedToReadBitlockerKeysForOwnedDevice = false"
+    if val is False:
+        return passed("Gebruikers kunnen BitLocker-sleutels niet zelf ophalen", expected=expected, actual=val, evidence=ev)
+    return failed("Gebruikers kunnen BitLocker-sleutels zelf ophalen", expected=expected, actual=val, evidence=ev)
+
+
+@check("5.1.5.2")
+def admin_consent_workflow(raw):
+    p = raw.get("graph.adminConsentRequestPolicy")
+    reviewers = p.get("reviewers") or []
+    ev = {"isEnabled": p.get("isEnabled"), "reviewers": reviewers}
+    expected = "isEnabled = true met minstens één reviewer"
+    if p.get("isEnabled") and reviewers:
+        return passed(f"Admin consent workflow staat aan ({len(reviewers)} reviewer(s))", expected=expected, actual=ev, evidence=ev)
+    return failed("Admin consent workflow staat uit of heeft geen reviewers", expected=expected, actual=ev, evidence=ev)
+
+
+GUEST_ROLES = {
+    "a0b1b346-4d3e-4e8b-98f8-753987be4970": "zelfde rechten als leden",
+    "10dae51f-b6af-4016-8d66-8c2a99b929b3": "beperkte toegang",
+    "2af84b1e-32c8-42b7-82bc-daa82404023b": "alleen eigen objecten",
+}
+
+
+@check("5.1.6.2")
+def guest_access_restricted(raw):
+    rid = raw.get("graph.authorizationPolicy").get("guestUserRoleId")
+    ev = {"guestUserRoleId": rid, "betekenis": GUEST_ROLES.get(rid, "onbekend")}
+    expected = "guestUserRoleId = beperkte toegang of alleen eigen objecten"
+    if rid in ("10dae51f-b6af-4016-8d66-8c2a99b929b3", "2af84b1e-32c8-42b7-82bc-daa82404023b"):
+        return passed(f"Gasttoegang is beperkt ({GUEST_ROLES[rid]})", expected=expected, actual=rid, evidence=ev)
+    return failed(f"Gasttoegang niet beperkt ({GUEST_ROLES.get(rid, rid)})", expected=expected, actual=rid, evidence=ev)
+
+
+@check("5.1.6.3")
+def guest_invite_restrictions(raw):
+    val = raw.get("graph.authorizationPolicy").get("allowInvitesFrom")
+    ev = {"allowInvitesFrom": val}
+    expected = "allowInvitesFrom = adminsAndGuestInviters (of none)"
+    if val in ("adminsAndGuestInviters", "none"):
+        return passed(f"Uitnodigen van gasten is beperkt ({val})", expected=expected, actual=val, evidence=ev)
+    return failed(f"Te veel gebruikers kunnen gasten uitnodigen ({val})", expected=expected, actual=val, evidence=ev)
+
+
+def _method_states(raw):
+    pol = raw.get("graph.authenticationMethodsPolicy")
+    return pol, {(m.get("id") or "").lower(): m.get("state") for m in pol.get("authenticationMethodConfigurations") or []}
+
+
+@check("5.2.3.5")
+def weak_methods_disabled(raw):
+    _, states = _method_states(raw)
+    rows = {m: states.get(m, "niet gevonden") for m in ("sms", "voice", "email")}
+    bad = [m for m, s in rows.items() if s == "enabled"]
+    expected = "Sms, spraakoproep en e-mail-OTP uitgeschakeld"
+    if bad:
+        return failed(f"Zwakke methoden ingeschakeld: {', '.join(bad)}", expected=expected, actual=rows, evidence={"methods": rows})
+    return passed("Zwakke verificatiemethoden zijn uitgeschakeld", expected=expected, actual=rows, evidence={"methods": rows})
+
+
+@check("5.2.3.6")
+def system_preferred_mfa(raw):
+    pol, _ = _method_states(raw)
+    pref = pol.get("systemCredentialPreferences") or {}
+    targets = [t.get("id") for t in pref.get("includeTargets") or []]
+    ev = {"state": pref.get("state"), "includeTargets": targets}
+    expected = "systemCredentialPreferences.state = enabled voor all_users"
+    if pref.get("state") == "enabled" and "all_users" in targets:
+        return passed("Systeemvoorkeur voor MFA staat aan voor alle gebruikers", expected=expected, actual=ev, evidence=ev)
+    return failed("Systeemvoorkeur voor MFA staat niet aan voor alle gebruikers", expected=expected, actual=ev, evidence=ev)
+
+
+@check("5.2.3.7")
+def email_otp_disabled(raw):
+    _, states = _method_states(raw)
+    val = states.get("email", "niet gevonden")
+    ev = {"email": val}
+    if val == "enabled":
+        return failed("E-mail-OTP staat aan", expected="Email OTP = disabled", actual=val, evidence=ev)
+    return passed("E-mail-OTP staat uit", expected="Email OTP = disabled", actual=val, evidence=ev)

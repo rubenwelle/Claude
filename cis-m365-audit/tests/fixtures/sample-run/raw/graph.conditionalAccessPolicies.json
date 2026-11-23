@@ -60,6 +60,94 @@
       }
     },
     {
+      "id": "ca-4",
+      "displayName": "CA004 Phishingbestendige MFA beheerders",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeRoles": [
+            "62e90394-69f5-4237-9190-012177145e10"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        }
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [],
+        "authenticationStrength": {
+          "id": "00000000-0000-0000-0000-000000000004"
+        }
+      },
+      "sessionControls": {
+        "signInFrequency": {
+          "isEnabled": true,
+          "type": "hours",
+          "value": 4
+        },
+        "persistentBrowser": {
+          "isEnabled": true,
+          "mode": "never"
+        }
+      }
+    },
+    {
+      "id": "ca-5",
+      "displayName": "CA005 Blokkeer device code flow",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "authenticationFlows": {
+          "transferMethods": "deviceCodeFlow,authenticationTransfer"
+        }
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "block"
+        ]
+      }
+    },
+    {
+      "id": "ca-6",
+      "displayName": "CA006 Aanmeldrisico",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "All"
+          ]
+        },
+        "signInRiskLevels": [
+          "high",
+          "medium"
+        ]
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": [
+          "mfa"
+        ]
+      }
+    },
+    {
       "id": "ca-3",
       "displayName": "CA003 Blokkeer legacy auth",
       "state": "enabled",

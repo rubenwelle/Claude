@@ -1,0 +1,11 @@
+{
+  "dataset": "exo.hostedContentFilterPolicies",
+  "source": "Get-HostedContentFilterPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "Identity": "Default",
+      "AllowedSenderDomains": []
+    }
+  ]
+}

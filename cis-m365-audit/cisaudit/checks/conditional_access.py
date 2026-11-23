@@ -1,0 +1,123 @@
+"""Aanvullende Conditional Access-checks (sectie 5.2.2)."""
+from ..model import failed, passed
+from . import check
+from .entra import ADMIN_ROLES, _all_apps, _all_users, _blocks, _cond, _enabled, _requires_mfa, _summary
+
+GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
+PHISHING_RESISTANT = "00000000-0000-0000-0000-000000000004"
+
+
+def _policies(raw):
+    return [p for p in raw.list("graph.conditionalAccessPolicies") if _enabled(p)]
+
+
+def _grant(p):
+    return (p.get("grantControls") or {}).get("builtInControls") or []
+
+
+def _targets_admins(p):
+    roles = set(_cond(p, "users", "includeRoles"))
+    return _all_users(p) or GLOBAL_ADMIN in roles
+
+
+def _result(matches, ok_text, fail_text, expected, all_policies):
+    ev = {"matchingPolicies": [_summary(p) for p in matches], "enabledPolicyCount": len(all_policies)}
+    if matches:
+        return passed(f"{ok_text}: {', '.join(p.get('displayName') for p in matches)}", expected=expected,
+                      actual=[p.get("displayName") for p in matches], evidence=ev)
+    return failed(fail_text, expected=expected, actual=[], evidence=ev)
+
+
+@check("5.2.2.4")
+def admin_signin_frequency(raw):
+    pols = _policies(raw)
+
+    def ok(p):
+        s = p.get("sessionControls") or {}
+        f = s.get("signInFrequency") or {}
+        b = s.get("persistentBrowser") or {}
+        hours = (f.get("value") or 0) * (24 if f.get("type") == "days" else 1)
+        freq_ok = f.get("isEnabled") and (f.get("frequencyInterval") == "everyTime" or 0 < hours <= 4)
+        return _targets_admins(p) and _all_apps(p) and freq_ok and b.get("isEnabled") and b.get("mode") == "never"
+    return _result([p for p in pols if ok(p)], "Sessiebeperking voor beheerders", "Geen beleid met aanmeldingsfrequentie (max. 4 uur) en niet-persistente browsersessie voor beheerders",
+                   "CA-beleid voor beheerrollen: signInFrequency <= 4 uur en persistentBrowser = never", pols)
+
+
+@check("5.2.2.5")
+def admin_phishing_resistant(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _targets_admins(p) and _all_apps(p)
+         and ((p.get("grantControls") or {}).get("authenticationStrength") or {}).get("id") == PHISHING_RESISTANT]
+    return _result(m, "Phishingbestendige MFA voor beheerders", "Geen beleid dat phishingbestendige MFA afdwingt voor beheerders",
+                   "CA-beleid voor beheerrollen met authenticatiesterkte 'Phishing-resistant MFA'", pols)
+
+
+@check("5.2.2.6")
+def user_risk_policy(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p) and "high" in ((p.get("conditions") or {}).get("userRiskLevels") or [])
+         and "passwordChange" in _grant(p) and "mfa" in _grant(p)]
+    return _result(m, "Beleid op gebruikersrisico", "Geen ingeschakeld beleid op gebruikersrisico 'hoog'",
+                   "CA-beleid voor alle gebruikers met userRiskLevels 'high' en wachtwoordwijziging + MFA", pols)
+
+
+@check("5.2.2.7")
+def signin_risk_policy(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p)
+         and {"high", "medium"} <= set((p.get("conditions") or {}).get("signInRiskLevels") or [])
+         and (_requires_mfa(p) or _blocks(p))]
+    return _result(m, "Beleid op aanmeldrisico", "Geen ingeschakeld beleid op aanmeldrisico 'gemiddeld' en 'hoog'",
+                   "CA-beleid voor alle gebruikers met signInRiskLevels medium + high en MFA (of blokkeren)", pols)
+
+
+@check("5.2.2.8")
+def signin_risk_block(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p) and _blocks(p)
+         and {"high", "medium"} <= set((p.get("conditions") or {}).get("signInRiskLevels") or [])]
+    return _result(m, "Aanmeldingen met gemiddeld/hoog risico worden geblokkeerd", "Geen beleid dat aanmeldrisico gemiddeld en hoog blokkeert",
+                   "CA-beleid voor alle gebruikers dat signInRiskLevels medium + high blokkeert", pols)
+
+
+def _requires_managed(p):
+    return bool({"compliantDevice", "domainJoinedDevice"} & set(_grant(p)))
+
+
+@check("5.2.2.9")
+def managed_device_required(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p) and _requires_managed(p)]
+    return _result(m, "Beheerd apparaat vereist", "Geen beleid dat een beheerd apparaat vereist voor alle gebruikers",
+                   "CA-beleid voor alle gebruikers en apps dat compliantDevice of domainJoinedDevice vereist", pols)
+
+
+@check("5.2.2.10")
+def managed_device_register_security_info(raw):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _requires_managed(p)
+         and "urn:user:registersecurityinfo" in _cond(p, "applications", "includeUserActions")]
+    return _result(m, "Beheerd apparaat vereist voor registratie van MFA-methoden",
+                   "Geen beleid dat een beheerd apparaat vereist voor het registreren van beveiligingsgegevens",
+                   "CA-beleid op gebruikersactie 'registersecurityinfo' met compliantDevice of domainJoinedDevice", pols)
+
+
+def _flow_blocked(raw, method):
+    pols = _policies(raw)
+    m = [p for p in pols if _all_users(p) and _all_apps(p) and _blocks(p)
+         and method in (((p.get("conditions") or {}).get("authenticationFlows") or {}).get("transferMethods") or "")]
+    return pols, m
+
+
+@check("5.2.2.12")
+def device_code_flow_blocked(raw):
+    pols, m = _flow_blocked(raw, "deviceCodeFlow")
+    return _result(m, "Device code flow wordt geblokkeerd", "Geen beleid dat device code flow blokkeert",
+                   "CA-beleid voor alle gebruikers dat authenticationFlows.transferMethods 'deviceCodeFlow' blokkeert", pols)
+
+
+@check("5.2.2.17")
+def auth_transfer_blocked(raw):
+    pols, m = _flow_blocked(raw, "authenticationTransfer")
+    return _result(m, "Authentication transfer wordt geblokkeerd", "Geen beleid dat authentication transfer blokkeert",
+                   "CA-beleid voor alle gebruikers dat authenticationFlows.transferMethods 'authenticationTransfer' blokkeert", pols)

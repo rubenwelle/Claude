@@ -50,8 +50,120 @@
       "durationMs": 120
     },
     {
+      "dataset": "graph.subscribedSkus",
+      "source": "GET /v1.0/subscribedSkus",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.groups",
+      "source": "GET /v1.0/groups",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.adminConsentRequestPolicy",
+      "source": "GET /v1.0/policies/adminConsentRequestPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.authenticationMethodsPolicy",
+      "source": "GET /v1.0/policies/authenticationMethodsPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
       "dataset": "exo.organizationConfig",
       "source": "Get-OrganizationConfig",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.transportConfig",
+      "source": "Get-TransportConfig",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.sharingPolicies",
+      "source": "Get-SharingPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.safeLinksPolicies",
+      "source": "Get-SafeLinksPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.safeAttachmentPolicies",
+      "source": "Get-SafeAttachmentPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.atpPolicyForO365",
+      "source": "Get-AtpPolicyForO365",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.antiPhishPolicies",
+      "source": "Get-AntiPhishPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.hostedConnectionFilterPolicy",
+      "source": "Get-HostedConnectionFilterPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.hostedContentFilterPolicies",
+      "source": "Get-HostedContentFilterPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.teamsProtectionPolicy",
+      "source": "Get-TeamsProtectionPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.mailboxAuditBypass",
+      "source": "Get-MailboxAuditBypassAssociation",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.externalInOutlook",
+      "source": "Get-ExternalInOutlook",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.roleAssignmentPolicies",
+      "source": "Get-RoleAssignmentPolicy",
       "success": true,
       "startedAt": "2026-11-23T09:00:00+00:00",
       "durationMs": 120
@@ -115,6 +227,13 @@
     {
       "dataset": "teams.meetingPolicies",
       "source": "Get-CsTeamsMeetingPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "teams.clientConfiguration",
+      "source": "Get-CsTeamsClientConfiguration",
       "success": true,
       "startedAt": "2026-11-23T09:00:00+00:00",
       "durationMs": 120

@@ -1,0 +1,33 @@
+{
+  "dataset": "graph.authenticationMethodsPolicy",
+  "source": "GET /v1.0/policies/authenticationMethodsPolicy",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "authenticationMethodConfigurations": [
+      {
+        "id": "Sms",
+        "state": "enabled"
+      },
+      {
+        "id": "Voice",
+        "state": "disabled"
+      },
+      {
+        "id": "Email",
+        "state": "disabled"
+      },
+      {
+        "id": "Fido2",
+        "state": "enabled"
+      }
+    ],
+    "systemCredentialPreferences": {
+      "state": "enabled",
+      "includeTargets": [
+        {
+          "id": "all_users"
+        }
+      ]
+    }
+  }
+}

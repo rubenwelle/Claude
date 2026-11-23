@@ -145,14 +145,18 @@ python -m cisaudit report /tmp/demo              # CONCEPT-rapport
 
 ## Stand van zaken en bekende beperkingen
 
-- **Startset:** 29 controls (27 geautomatiseerd, 2 handmatig) verspreid over alle
-  secties, niveau L1 en L2. De volledige benchmark heeft er ruim 130; die worden
-  stapsgewijs toegevoegd (o.a. de nieuwe v7-controls in 5.1.5, 5.2.2.13-17, 5.2.3.8-10, 5.2.4.x).
-- **Versie en nummering:** CIS M365 Foundations v7.0.0. Id's en titels zijn nagelopen
-  tegen openbare samenvattingen van v7.0.0, niet tegen de gelicentieerde CIS-PDF;
-  controleer ze daartegen. 6.3.2 kijkt naar `PersonalAccountsEnabled` en
-  `PersonalAccountCalendarsEnabled` van het OWA-beleid; controleer of dat aansluit
-  op de auditprocedure in de PDF.
+- **Dekking:** alle 161 L1- en L2-controls van CIS M365 Foundations v7.0.0 in 9 secties
+  (admin center, Defender, Purview, Intune, Entra ID, Exchange, SharePoint/OneDrive, Teams,
+  Fabric/Power BI). 79 daarvan worden automatisch getoetst; de overige 82 zijn handmatig, met
+  per control een instructie waar en wat de auditor moet controleren.
+- **Waarom handmatig:** instellingen die niet (betrouwbaar) met alleen-lezen-rechten via een API
+  op te halen zijn, zoals de meeste SharePoint-tenantinstellingen (vereisen schrijfrechten in
+  app-only), Intune, PIM, SSPR, Fabric-tenantinstellingen en instellingen die alleen in de portal staan.
+  Die kunnen in volgende versies stap voor stap geautomatiseerd worden.
+- **Versie en nummering:** de controllijst is samengesteld uit eerdere CIS-versies plus de
+  gepubliceerde wijzigingen van v7.0.0 (nieuwe, gewijzigde en vervallen controls). Hij is niet
+  regel voor regel vergeleken met de gelicentieerde CIS-PDF. Loop id's, titels, niveaus en de
+  drempelwaarden (bijv. 2.1.15, 5.2.2.4, 8.2.4) daartegen na en pas `catalog/controls.yaml` aan.
 - **PowerShell nog niet getest tegen een echte tenant.** De Python-kant (toetsen,
   bewijs, beoordeling, rapport) is getest met voorbeelddata; de collector en het
   setupscript moeten nog in een testtenant worden gedraaid.
