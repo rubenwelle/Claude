@@ -16,7 +16,8 @@ def _secret(name: str) -> str:
     """Leest NAME, of het bestand in NAME_FILE (Docker secrets)."""
     path = _env(f"{name}_FILE")
     if path:
-        return Path(path).read_text(encoding="utf-8").strip()
+        p = Path(path)
+        return p.read_text(encoding="utf-8").strip() if p.is_file() else ""
     return _env(name)
 
 

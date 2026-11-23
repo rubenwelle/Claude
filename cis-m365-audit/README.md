@@ -21,6 +21,8 @@ beoordelen in de browser en het Word- en Excel-rapport downloaden. Inloggen met 
 wachtwoord, en optioneel met Microsoft (Entra ID SSO).
 
 Installatie en werkwijze: [`docs/webapp-installatie.md`](docs/webapp-installatie.md).
+Lokaal testen met Docker, ook zonder tenant (met voorbeelddata):
+[`docs/webapp-lokaal-testen.md`](docs/webapp-lokaal-testen.md).
 Lokaal uitproberen (zonder PowerShell kun je wel klanten aanmaken en bestaande runs bekijken):
 
 ```bash

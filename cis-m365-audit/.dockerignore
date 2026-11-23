@@ -8,4 +8,6 @@ deploy/secrets/
 *.pfx
 *.key
 .pytest_cache/
-tests/
+tests/*.py
+deploy/local-cert/
+deploy/.env.local

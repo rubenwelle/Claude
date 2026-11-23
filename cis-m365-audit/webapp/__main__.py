@@ -4,6 +4,7 @@
     python -m webapp worker                                  worker voor audits en pre-flight
     python -m webapp create-user <naam> [--admin] [--sso-only] [--name "Volledige naam"]
     python -m webapp reset-password <naam>
+    python -m webapp demo                                    voorbeeldklant met twee audits (zonder tenant)
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ def main(argv=None) -> int:
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8000)
     sub.add_parser("worker")
+    sub.add_parser("demo")
     cu = sub.add_parser("create-user")
     cu.add_argument("username")
     cu.add_argument("--name", default="")
@@ -43,6 +45,10 @@ def main(argv=None) -> int:
     if a.cmd == "serve":
         import uvicorn
         uvicorn.run("webapp.main:app", host=a.host, port=a.port, proxy_headers=True, forwarded_allow_ips="*")
+    elif a.cmd == "demo":
+        from .demo import load_demo
+        for line in load_demo():
+            print(line)
     elif a.cmd == "worker":
         from .jobs import worker_loop
         worker_loop()

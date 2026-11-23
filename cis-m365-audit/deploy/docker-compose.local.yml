@@ -1,0 +1,45 @@
+# Lokaal testen op je eigen computer (Docker Desktop), zonder Caddy, HTTPS of geheimen.
+#   cd deploy
+#   docker compose -f docker-compose.local.yml up -d --build
+#   docker compose -f docker-compose.local.yml exec web python -m webapp demo
+#   open http://localhost:8000
+# Echte audits: zet CIS_APP_ID in deploy/.env.local en het certificaat in deploy/local-cert/ (zie docs/webapp-lokaal-testen.md).
+# Vereist Docker Compose 2.24 of nieuwer (Docker Desktop is dat al).
+name: cis-audit-local
+
+x-app: &app
+  build: ..
+  env_file:
+    - path: .env.local
+      required: false
+  environment: &env
+    CIS_BASE_URL: http://localhost:8000
+    CIS_DATABASE_URL: postgresql+psycopg://cis:cis-local@db:5432/cis
+    CIS_CERT_PATH: /certs/cis-audit.pfx
+    CIS_CERT_PASSWORD_FILE: /certs/cis_cert_password
+  volumes:
+    - data:/data
+    - ./local-cert:/certs:ro
+  depends_on: { db: { condition: service_healthy } }
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_DB: cis, POSTGRES_USER: cis, POSTGRES_PASSWORD: cis-local }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cis -d cis"]
+      interval: 5s
+      retries: 10
+
+  web:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "webapp", "worker"]
+
+volumes:
+  pgdata:
+  data:
