@@ -1,0 +1,11 @@
+{
+  "dataset": "graph.organization",
+  "source": "GET /v1.0/organization",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "id": "org",
+      "onPremisesSyncEnabled": null
+    }
+  ]
+}

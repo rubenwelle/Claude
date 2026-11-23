@@ -5,6 +5,8 @@
   "appId": "11111111-1111-1111-1111-111111111111",
   "certificateThumbprint": "ABCDEF0123456789ABCDEF0123456789ABCDEF01",
   "certificatePath": null,
+  "spoAdminUrl": "https://contoso-admin.sharepoint.com",
+  "fabric": false,
   "levels": ["L1", "L2"],
   "licenseProfile": "E5"
 }

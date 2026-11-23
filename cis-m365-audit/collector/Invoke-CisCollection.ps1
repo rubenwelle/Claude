@@ -11,7 +11,9 @@
     status 'Fout bij ophalen' en moeten handmatig worden beoordeeld.
 
     Benodigde modules (eenmalig):
-      Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams -Scope CurrentUser
+      Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams, PnP.PowerShell -Scope CurrentUser
+
+    Draai eerst setup/Test-CisAuditAccess.ps1 om te controleren of de app alle rechten heeft.
 
 .EXAMPLE
     ./Invoke-CisCollection.ps1 -ConfigPath ../config/tenants/contoso-bv.json
@@ -22,12 +24,15 @@ param(
     [string] $OutputRoot = (Join-Path $PSScriptRoot '..' 'runs'),
     [string] $CertificatePassword,
     [switch] $SkipTeams,
-    [switch] $SkipExchange
+    [switch] $SkipExchange,
+    [switch] $SkipCompliance,
+    [switch] $SkipSharePoint
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.1.0'
-$cfg = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+$CollectorVersion = '0.2.0'
+Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
+$cfg = Get-CisAuditConfig -Path $ConfigPath
 $started = (Get-Date).ToUniversalTime()
 $runName = '{0}_{1}' -f (($cfg.customer -replace '[^\w\-]', '-').ToLower()), $started.ToString('yyyyMMdd-HHmmss')
 $runDir = Join-Path $OutputRoot $runName
@@ -57,14 +62,7 @@ function Save-Dataset {
     $log.Add($entry)
 }
 
-function Get-AuditCertificate {
-    if ($cfg.certificatePath) {
-        $pw = if ($CertificatePassword) { $CertificatePassword } else { Read-Host -AsSecureString 'Wachtwoord PFX' | ConvertFrom-SecureString -AsPlainText }
-        return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $cfg.certificatePath).Path, $pw)
-    }
-    return $null
-}
-$cert = Get-AuditCertificate
+$cert = Get-CisAuditCertificate -Config $cfg -Password $CertificatePassword
 
 # Graph-aanroep met paginering; retourneert altijd een array of één object
 function Invoke-Graph([string] $Uri, [switch] $Single) {
@@ -84,8 +82,7 @@ Write-Host "CIS-collectie voor $($cfg.customer) ($($cfg.tenantDomain)) -> $runDi
 # ================================================================== Microsoft Graph
 Write-Host 'Microsoft Graph'
 Import-Module Microsoft.Graph.Authentication
-if ($cert) { Connect-MgGraph -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -NoWelcome }
-else { Connect-MgGraph -TenantId $cfg.tenantId -ClientId $cfg.appId -CertificateThumbprint $cfg.certificateThumbprint -NoWelcome }
+Connect-MgGraph -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -NoWelcome
 
 Save-Dataset 'graph.organization' 'GET /v1.0/organization' { Invoke-Graph '/v1.0/organization' }
 Save-Dataset 'graph.domains' 'GET /v1.0/domains' { Invoke-Graph '/v1.0/domains' }
@@ -102,8 +99,12 @@ Save-Dataset 'graph.privilegedRoleMembers' 'GET /v1.0/directoryRoles + /members 
         }
     })
 }
-Save-Dataset 'graph.conditionalAccessPolicies' 'GET /v1.0/identity/conditionalAccess/policies' {
-    Invoke-Graph '/v1.0/identity/conditionalAccess/policies'
+# bèta: bevat ook sessiebesturing zoals Token Protection (secureSignInSession)
+Save-Dataset 'graph.conditionalAccessPolicies' 'GET /beta/identity/conditionalAccess/policies' {
+    Invoke-Graph '/beta/identity/conditionalAccess/policies'
+}
+Save-Dataset 'graph.namedLocations' 'GET /v1.0/identity/conditionalAccess/namedLocations' {
+    Invoke-Graph '/v1.0/identity/conditionalAccess/namedLocations'
 }
 Save-Dataset 'graph.authorizationPolicy' 'GET /v1.0/policies/authorizationPolicy' {
     Invoke-Graph '/v1.0/policies/authorizationPolicy' -Single
@@ -126,8 +127,59 @@ Save-Dataset 'graph.groups' 'GET /v1.0/groups (Microsoft 365-groepen)' {
 Save-Dataset 'graph.adminConsentRequestPolicy' 'GET /v1.0/policies/adminConsentRequestPolicy' {
     Invoke-Graph '/v1.0/policies/adminConsentRequestPolicy' -Single
 }
-Save-Dataset 'graph.authenticationMethodsPolicy' 'GET /v1.0/policies/authenticationMethodsPolicy' {
-    Invoke-Graph '/v1.0/policies/authenticationMethodsPolicy' -Single
+Save-Dataset 'graph.authenticationMethodsPolicy' 'GET /beta/policies/authenticationMethodsPolicy' {
+    Invoke-Graph '/beta/policies/authenticationMethodsPolicy' -Single
+}
+Save-Dataset 'graph.directorySettings' 'GET /v1.0/groupSettings (o.a. Password Rule Settings, Group.Unified)' {
+    , @(Invoke-Graph '/v1.0/groupSettings' | ForEach-Object {
+        $vals = [ordered]@{}
+        foreach ($v in $_.values) { $vals[$v.name] = $v.value }
+        [ordered]@{ displayName = $_.displayName; templateId = $_.templateId; values = $vals }
+    })
+}
+Save-Dataset 'graph.appManagementPolicy' 'GET /v1.0/policies/defaultAppManagementPolicy' {
+    Invoke-Graph '/v1.0/policies/defaultAppManagementPolicy' -Single
+}
+Save-Dataset 'graph.perUserMfa' 'GET /beta/users/{id}/authentication/requirements (ingeschakelde member-gebruikers)' {
+    $users = Invoke-Graph "/v1.0/users?`$filter=userType eq 'Member' and accountEnabled eq true&`$select=id,userPrincipalName&`$top=999"
+    , @(foreach ($u in $users) {
+        $r = Invoke-Graph "/beta/users/$($u.id)/authentication/requirements" -Single
+        [ordered]@{ userPrincipalName = $u.userPrincipalName; perUserMfaState = $r.perUserMfaState }
+    })
+}
+Save-Dataset 'graph.deviceRegistrationPolicy' 'GET /beta/policies/deviceRegistrationPolicy' {
+    Invoke-Graph '/beta/policies/deviceRegistrationPolicy' -Single
+}
+Save-Dataset 'graph.pimRolePolicies' 'GET /v1.0/policies/roleManagementPolicyAssignments (Global Administrator, Privileged Role Administrator)' {
+    $roles = @{ '62e90394-69f5-4237-9190-012177145e10' = 'Global Administrator'; 'e8611ab8-c189-46e8-94e1-60213ab1f814' = 'Privileged Role Administrator' }
+    , @(foreach ($id in $roles.Keys) {
+        $a = Invoke-Graph "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole' and roleDefinitionId eq '$id'&`$expand=policy(`$expand=rules)"
+        [ordered]@{ roleDefinitionId = $id; roleName = $roles[$id]; rules = @($a | Select-Object -First 1 | ForEach-Object { $_.policy.rules }) }
+    })
+}
+Save-Dataset 'graph.roleAssignmentScheduleInstances' 'GET /v1.0/roleManagement/directory/roleAssignmentScheduleInstances' {
+    Invoke-Graph '/v1.0/roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal'
+}
+Save-Dataset 'graph.roleEligibilitySchedules' 'GET /v1.0/roleManagement/directory/roleEligibilitySchedules' {
+    Invoke-Graph '/v1.0/roleManagement/directory/roleEligibilitySchedules'
+}
+Save-Dataset 'graph.accessReviews' 'GET /v1.0/identityGovernance/accessReviews/definitions' {
+    Invoke-Graph '/v1.0/identityGovernance/accessReviews/definitions'
+}
+Save-Dataset 'graph.intuneSettings' 'GET /v1.0/deviceManagement/settings' {
+    (Invoke-Graph '/v1.0/deviceManagement?$select=settings' -Single).settings
+}
+Save-Dataset 'graph.enrollmentRestrictions' 'GET /v1.0/deviceManagement/deviceEnrollmentConfigurations' {
+    Invoke-Graph '/v1.0/deviceManagement/deviceEnrollmentConfigurations'
+}
+Save-Dataset 'graph.adminAppsAndServices' 'GET /beta/admin/appsAndServices' {
+    Invoke-Graph '/beta/admin/appsAndServices' -Single
+}
+Save-Dataset 'graph.adminForms' 'GET /beta/admin/forms' {
+    Invoke-Graph '/beta/admin/forms' -Single
+}
+Save-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' {
+    Invoke-Graph '/v1.0/directory/onPremisesSynchronization'
 }
 
 # ================================================================== DNS (SPF / DMARC)
@@ -156,9 +208,7 @@ if (-not $SkipExchange) {
     Write-Host 'Exchange Online'
     try {
         Import-Module ExchangeOnlineManagement
-        $p = @{ AppId = $cfg.appId; Organization = $cfg.tenantDomain; ShowBanner = $false }
-        if ($cert) { $p.Certificate = $cert } else { $p.CertificateThumbPrint = $cfg.certificateThumbprint }
-        Connect-ExchangeOnline @p
+        Connect-ExchangeOnline -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
 
         Save-Dataset 'exo.organizationConfig' 'Get-OrganizationConfig' {
             Get-OrganizationConfig | Select-Object Name, AuditDisabled, CustomerLockBoxEnabled, OAuth2ClientProfileEnabled,
@@ -233,11 +283,60 @@ if (-not $SkipExchange) {
         }
         Save-Dataset 'exo.owaMailboxPolicies' 'Get-OwaMailboxPolicy' {
             , @(Get-OwaMailboxPolicy | Select-Object Identity, IsDefault, AdditionalStorageProvidersAvailable,
-                PersonalAccountsEnabled, PersonalAccountCalendarsEnabled)
+                PersonalAccountsEnabled, PersonalAccountCalendarsEnabled, BookingsMailboxCreationEnabled)
+        }
+        Save-Dataset 'exo.presetPolicyRules' 'Get-EOPProtectionPolicyRule + Get-ATPProtectionPolicyRule' {
+            $sel = { $_ | Select-Object Identity, Name, State, Priority,
+                @{ n = 'SentTo'; e = { @($_.SentTo | ForEach-Object { "$_" }) } },
+                @{ n = 'SentToMemberOf'; e = { @($_.SentToMemberOf | ForEach-Object { "$_" }) } },
+                @{ n = 'RecipientDomainIs'; e = { @($_.RecipientDomainIs | ForEach-Object { "$_" }) } } }
+            [ordered]@{
+                eop = @(Get-EOPProtectionPolicyRule | ForEach-Object $sel)
+                atp = @(Get-ATPProtectionPolicyRule -ErrorAction SilentlyContinue | ForEach-Object $sel)
+            }
+        }
+        Save-Dataset 'exo.priorityAccounts' 'Get-User -IsVIP' {
+            , @(Get-User -IsVIP -ResultSize Unlimited | Select-Object UserPrincipalName, WindowsEmailAddress)
+        }
+        Save-Dataset 'exo.mailboxAudit' 'Get-EXOMailbox -PropertySets Audit (gebruikersmailboxen)' {
+            , @(Get-EXOMailbox -RecipientTypeDetails UserMailbox -ResultSize Unlimited -PropertySets Minimum, Audit |
+                Select-Object UserPrincipalName, AuditEnabled,
+                @{ n = 'AuditAdmin'; e = { @($_.AuditAdmin | ForEach-Object { "$_" }) } },
+                @{ n = 'AuditDelegate'; e = { @($_.AuditDelegate | ForEach-Object { "$_" }) } },
+                @{ n = 'AuditOwner'; e = { @($_.AuditOwner | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'exo.reportSubmissionPolicy' 'Get-ReportSubmissionPolicy' {
+            Get-ReportSubmissionPolicy | Select-Object Identity, ReportChatMessageEnabled, ReportChatMessageToCustomizedAddressEnabled,
+                EnableReportToMicrosoft, ReportJunkToCustomizedAddress, ReportPhishToCustomizedAddress
         }
     } catch {
         $log.Add([ordered]@{ dataset = 'exo.*'; source = 'Connect-ExchangeOnline'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met Exchange Online: $($_.Exception.Message)" -ForegroundColor Red
+    } finally {
+        Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue
+    }
+}
+
+# ================================================================== Security & Compliance (Purview)
+if (-not $SkipCompliance) {
+    Write-Host 'Security & Compliance (Purview)'
+    try {
+        Import-Module ExchangeOnlineManagement
+        Connect-IPPSSession -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
+        Save-Dataset 'ipps.dlpPolicies' 'Get-DlpCompliancePolicy' {
+            , @(Get-DlpCompliancePolicy | Select-Object Name, Mode, Enabled, Workload,
+                @{ n = 'Locations'; e = { @($_.Locations | ForEach-Object { "$_" }) } },
+                @{ n = 'ExchangeLocation'; e = { @($_.ExchangeLocation | ForEach-Object { "$_" }) } },
+                @{ n = 'TeamsLocation'; e = { @($_.TeamsLocation | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'ipps.labelPolicies' 'Get-LabelPolicy' {
+            , @(Get-LabelPolicy | Select-Object Name, Enabled, Mode,
+                @{ n = 'Labels'; e = { @($_.Labels | ForEach-Object { "$_" }) } },
+                @{ n = 'ExchangeLocation'; e = { @($_.ExchangeLocation | ForEach-Object { "$_" }) } })
+        }
+    } catch {
+        $log.Add([ordered]@{ dataset = 'ipps.*'; source = 'Connect-IPPSSession'; success = $false; error = $_.Exception.Message })
+        Write-Host "  [fout] verbinden met Security & Compliance: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
         Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue
     }
@@ -248,9 +347,7 @@ if (-not $SkipTeams) {
     Write-Host 'Microsoft Teams'
     try {
         Import-Module MicrosoftTeams
-        $p = @{ TenantId = $cfg.tenantId; ApplicationId = $cfg.appId }
-        if ($cert) { $p.Certificate = $cert } else { $p.CertificateThumbprint = $cfg.certificateThumbprint }
-        Connect-MicrosoftTeams @p | Out-Null
+        Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
 
         Save-Dataset 'teams.federationConfiguration' 'Get-CsTenantFederationConfiguration' {
             $f = Get-CsTenantFederationConfiguration
@@ -275,12 +372,62 @@ if (-not $SkipTeams) {
         Save-Dataset 'teams.clientConfiguration' 'Get-CsTeamsClientConfiguration' {
             Get-CsTeamsClientConfiguration | Select-Object AllowDropBox, AllowBox, AllowGoogleDrive, AllowShareFile, AllowEgnyte, AllowEmailIntoChannel
         }
+        Save-Dataset 'teams.appPermissionPolicies' 'Get-CsTeamsAppPermissionPolicy' {
+            , @(Get-CsTeamsAppPermissionPolicy | Select-Object Identity, DefaultCatalogAppsType, GlobalCatalogAppsType, PrivateCatalogAppsType,
+                @{ n = 'GlobalCatalogAppsCount'; e = { @($_.GlobalCatalogApps).Count } },
+                @{ n = 'PrivateCatalogAppsCount'; e = { @($_.PrivateCatalogApps).Count } })
+        }
+        Save-Dataset 'teams.messagingPolicies' 'Get-CsTeamsMessagingPolicy' {
+            , @(Get-CsTeamsMessagingPolicy | Select-Object Identity, AllowSecurityEndUserReporting)
+        }
     } catch {
         $log.Add([ordered]@{ dataset = 'teams.*'; source = 'Connect-MicrosoftTeams'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met Teams: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
         Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue | Out-Null
     }
+}
+
+# ================================================================== SharePoint Online (PnP, app-only)
+# Vereist Sites.FullControl.All (er is geen alleen-lezen-variant). Er worden uitsluitend Get-cmdlets uitgevoerd.
+if (-not $SkipSharePoint) {
+    Write-Host 'SharePoint Online'
+    try {
+        Import-Module PnP.PowerShell
+        if ($cfg.certificatePath) {
+            Connect-PnPOnline -Url $cfg.spoAdminUrl -ClientId $cfg.appId -Tenant $cfg.tenantDomain `
+                -CertificatePath $cfg.certificatePath -CertificatePassword (ConvertTo-SecureString $CertificatePassword -AsPlainText -Force)
+        } else {
+            Connect-PnPOnline -Url $cfg.spoAdminUrl -ClientId $cfg.appId -Tenant $cfg.tenantDomain -Thumbprint $cfg.certificateThumbprint
+        }
+        Save-Dataset 'spo.tenant' 'Get-PnPTenant' {
+            Get-PnPTenant | Select-Object SharingCapability, OneDriveSharingCapability, DefaultSharingLinkType, DefaultLinkPermission,
+                EnableAzureADB2BIntegration, ExternalUserExpirationRequired, ExternalUserExpireInDays, EmailAttestationRequired,
+                EmailAttestationReAuthDays, DisallowInfectedFileDownload, PreventExternalUsersFromResharing,
+                @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
+                @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } }
+        }
+        Save-Dataset 'spo.sites' 'Get-PnPTenantSite -IncludeOneDriveSites' {
+            , @(Get-PnPTenantSite -IncludeOneDriveSites | Select-Object Url, Template, DenyAddAndCustomizePages)
+        }
+    } catch {
+        $log.Add([ordered]@{ dataset = 'spo.*'; source = 'Connect-PnPOnline'; success = $false; error = $_.Exception.Message })
+        Write-Host "  [fout] verbinden met SharePoint Online: $($_.Exception.Message)" -ForegroundColor Red
+    } finally {
+        Disconnect-PnPOnline -ErrorAction SilentlyContinue
+    }
+}
+
+# ================================================================== Fabric / Power BI (optioneel per klant)
+if ($cfg.fabric) {
+    Write-Host 'Fabric / Power BI'
+    Save-Dataset 'fabric.tenantSettings' 'GET https://api.fabric.microsoft.com/v1/admin/tenantsettings' {
+        $token = Get-CisAppToken -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -Scope 'https://api.fabric.microsoft.com/.default'
+        (Invoke-RestMethod -Uri 'https://api.fabric.microsoft.com/v1/admin/tenantsettings' -Headers @{ Authorization = "Bearer $token" }).tenantSettings
+    }
+} else {
+    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false
+        error = 'Fabric niet ingeschakeld voor deze klant (fabric = false in de tenantconfiguratie)' })
 }
 
 # ================================================================== afronden

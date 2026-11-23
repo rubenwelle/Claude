@@ -1,0 +1,56 @@
+{
+  "_comment": "Enige bron voor de rechten van de audit-app. Gebruikt door New-CisAuditApp.ps1, Test-CisAuditAccess.ps1 en de klanthandleiding.",
+  "resources": [
+    {
+      "name": "Microsoft Graph",
+      "appId": "00000003-0000-0000-c000-000000000000",
+      "applicationPermissions": [
+        { "value": "Directory.Read.All", "readOnly": true, "for": "Gebruikers, rollen, groepen, directory-instellingen" },
+        { "value": "Policy.Read.All", "readOnly": true, "for": "Conditional Access, autorisatie-, verificatie- en app-beheerbeleid" },
+        { "value": "RoleManagement.Read.Directory", "readOnly": true, "for": "Beheerrollen" },
+        { "value": "Domain.Read.All", "readOnly": true, "for": "Domeinen en wachtwoordbeleid" },
+        { "value": "Organization.Read.All", "readOnly": true, "for": "Organisatie en licenties" },
+        { "value": "AuditLog.Read.All", "readOnly": true, "for": "MFA-registratie van gebruikers" },
+        { "value": "UserAuthenticationMethod.Read.All", "readOnly": true, "for": "MFA-status per gebruiker" },
+        { "value": "SharePointTenantSettings.Read.All", "readOnly": true, "for": "SharePoint-tenantinstellingen via Graph" },
+        { "value": "Policy.Read.DeviceConfiguration", "readOnly": true, "for": "Apparaatregistratiebeleid (5.1.4.x)" },
+        { "value": "RoleManagementPolicy.Read.Directory", "readOnly": true, "for": "PIM-rolinstellingen (5.3.4, 5.3.5)" },
+        { "value": "RoleEligibilitySchedule.Read.Directory", "readOnly": true, "for": "PIM-toewijzingen (5.3.1)" },
+        { "value": "RoleAssignmentSchedule.Read.Directory", "readOnly": true, "for": "Permanente roltoewijzingen (5.3.1)" },
+        { "value": "AccessReview.Read.All", "readOnly": true, "for": "Toegangsbeoordelingen (5.3.2, 5.3.3)" },
+        { "value": "DeviceManagementConfiguration.Read.All", "readOnly": true, "for": "Intune-compliance-instellingen (4.1)" },
+        { "value": "DeviceManagementServiceConfig.Read.All", "readOnly": true, "for": "Intune-inschrijfbeperkingen (4.2)" },
+        { "value": "OrgSettings-AppsAndServices.Read.All", "readOnly": true, "for": "Gebruikerseigen apps en services (1.3.4)" },
+        { "value": "OrgSettings-Forms.Read.All", "readOnly": true, "for": "Phishingbescherming Forms (1.3.5)" },
+        { "value": "OnPremDirectorySynchronization.Read.All", "readOnly": true, "for": "Password hash sync (5.1.8.1)" }
+      ]
+    },
+    {
+      "name": "Office 365 Exchange Online",
+      "appId": "00000002-0000-0ff1-ce00-000000000000",
+      "applicationPermissions": [
+        { "value": "Exchange.ManageAsApp", "readOnly": true, "for": "Exchange Online en Security & Compliance PowerShell; effectieve rechten volgen uit de Entra-rol Global Reader" }
+      ]
+    },
+    {
+      "name": "Office 365 SharePoint Online",
+      "appId": "00000003-0000-0ff1-ce00-000000000000",
+      "applicationPermissions": [
+        { "value": "Sites.FullControl.All", "readOnly": false, "for": "SharePoint-tenantinstellingen en sites uitlezen (7.2.x, 7.3.x). Er bestaat geen alleen-lezen-variant; de tool voert uitsluitend Get-cmdlets uit." }
+      ]
+    }
+  ],
+  "directoryRoles": [
+    { "name": "Global Reader", "templateId": "f2ef992c-3afb-46b9-b7cf-a126ee74c451", "for": "Exchange Online, Teams en Security & Compliance PowerShell (alleen lezen)" }
+  ],
+  "optional": {
+    "fabric": {
+      "for": "Fabric/Power BI-tenantinstellingen (9.1.x)",
+      "steps": [
+        "Maak een beveiligingsgroep (bijv. 'CIS Audit - Fabric') en voeg de service principal van de app toe als lid.",
+        "Fabric admin portal > Tenantinstellingen > Beheer-API-instellingen: zet 'Service principals can access read-only admin APIs' aan voor die groep.",
+        "Ken GEEN Power BI-API-rechten met admin consent toe aan de app; de alleen-lezen-admin-API's weigeren een service principal die die rechten heeft."
+      ]
+    }
+  }
+}

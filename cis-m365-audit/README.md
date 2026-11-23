@@ -16,8 +16,14 @@ met Excel-bijlage maakt.
 
 | Map / bestand | Wat |
 |---|---|
-| `setup/New-CisAuditApp.ps1` | Maakt bij de klant een app-registratie met alleen leesrechten en certificaatauthenticatie |
+| `setup/permissions.json` | De enige bron van alle rechten die de app nodig heeft (per recht: waarvoor, alleen-lezen ja/nee) |
+| `docs/klant-handleiding-app-registratie.md` | Stappenplan voor de klant om de app zelf aan te maken |
+| `setup/New-CisAuditCertificate.ps1` | Maakt het certificaat op de auditlaptop en exporteert de `.cer` voor de klant |
+| `setup/New-CisTenantConfig.ps1` | Schrijft de tenantconfiguratie met de ID's die de klant terugstuurt |
+| `setup/Test-CisAuditAccess.ps1` | Pre-flight: controleert rechten, admin consent, rol en certificaat vóór een run |
+| `setup/New-CisAuditApp.ps1` | Alternatief: maakt de app-registratie met een script (samen met een beheerder van de klant) |
 | `setup/Remove-CisAuditApp.ps1` | Trekt de toegang na de audit weer in |
+| `catalog/parameters.yaml` | Instelbare normen en drempels (bijlagetypen, levensduur, Fabric-instellingen) |
 | `collector/Invoke-CisCollection.ps1` | Haalt de configuratie op en schrijft `raw/<dataset>.json` per onderdeel |
 | `Start-CisAudit.ps1` | Alles in één keer: ophalen, toetsen, beoordelingsbestand klaarzetten |
 | `catalog/controls.yaml` | De controls: niveau, licentie, risico, waarom, advies, handmatige instructie |
@@ -29,25 +35,59 @@ met Excel-bijlage maakt.
 
 ### 1. Toegang regelen (eenmalig per klant)
 
-Samen met een beheerder van de klant (Global Administrator of Privileged Role Administrator):
+De klant maakt zelf een app-registratie aan, met de rechten uit
+`setup/permissions.json` en een certificaat van de auditor
+(stappenplan: [`docs/klant-handleiding-app-registratie.md`](docs/klant-handleiding-app-registratie.md)).
+Een client secret werkt niet: Exchange Online, Security & Compliance, Teams en
+SharePoint staan app-only toegang alleen met een certificaat toe.
 
 ```powershell
-Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications, Microsoft.Graph.Identity.Governance, ExchangeOnlineManagement, MicrosoftTeams -Scope CurrentUser
-./setup/New-CisAuditApp.ps1 -TenantId contoso.onmicrosoft.com -Customer "Contoso BV" -CreateSelfSignedCertificate
+Install-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications, ExchangeOnlineManagement, MicrosoftTeams, PnP.PowerShell -Scope CurrentUser
+
+# a. certificaat maken (privésleutel blijft op de auditlaptop, niet exporteerbaar)
+./setup/New-CisAuditCertificate.ps1 -Customer "Contoso BV"      # -> out/contoso-bv.cer
+
+# b. stuur de klant out/contoso-bv.cer + de klanthandleiding;
+#    de klant stuurt tenant-ID, client-ID en het .onmicrosoft.com-domein terug
+
+# c. tenantconfiguratie vastleggen (-Fabric alleen als 9.1.x is afgesproken)
+./setup/New-CisTenantConfig.ps1 -Customer "Contoso BV" -TenantId <tenant-id> `
+    -TenantDomain contoso.onmicrosoft.com -AppId <client-id> -CertificateThumbprint <thumbprint>
+
+# d. pre-flight: zijn alle rechten, consent, rol en certificaat in orde?
+./setup/Test-CisAuditAccess.ps1 -ConfigPath ./config/tenants/contoso-bv.json
 ```
 
-Dit maakt een certificaat (alleen op de auditlaptop, niet exporteerbaar), een
-app-registratie met alleen-lezen-rechten, en `config/tenants/contoso-bv.json`.
+De pre-flight wijzigt niets. Hij haalt per dienst een token op en vergelijkt de
+rechten daarin met `permissions.json` (een recht staat alleen in het token als het
+is toegevoegd én admin consent heeft). Daarna controleert hij de rol Global Reader,
+doet per dienst één leesopdracht en meldt per onderdeel OK / ONTBREEKT /
+WAARSCHUWING, met de controls die geraakt worden. `Start-CisAudit.ps1` draait hem
+automatisch vooraf en stopt als er iets ontbreekt (`-SkipPreflight` om toch te draaien).
 
-Rechten die de app krijgt (alleen lezen):
+Rechten van de app (volledige lijst met toelichting in `setup/permissions.json`):
 
-- Microsoft Graph: `Directory.Read.All`, `Policy.Read.All`, `RoleManagement.Read.Directory`,
-  `Domain.Read.All`, `Organization.Read.All`, `AuditLog.Read.All`,
-  `UserAuthenticationMethod.Read.All`, `SharePointTenantSettings.Read.All`
-- Exchange Online: `Exchange.ManageAsApp`, begrensd door de Entra-rol **Global Reader**
-- Entra-rol: **Global Reader** (ook nodig voor Teams PowerShell)
+- **Microsoft Graph:** 18 applicatierechten, allemaal alleen lezen (o.a.
+  `Directory.Read.All`, `Policy.Read.All`, en leesrechten voor PIM, access reviews,
+  Intune en de instellingen in het beheercentrum).
+- **Exchange Online:** `Exchange.ManageAsApp`, begrensd door de Entra-rol **Global Reader**.
+- **SharePoint:** `Sites.FullControl.All`. Dit is het enige recht dat niet
+  alleen-lezen is: Microsoft heeft geen alleen-lezen-variant waarmee een app de
+  SharePoint-tenantinstellingen kan lezen. De collector voert alleen Get-cmdlets uit.
+  Wil de klant dit recht niet geven, draai dan met `-SkipSharePoint` en beoordeel
+  7.2.2, 7.2.4, 7.2.7-7.2.11, 7.3.1, 7.3.3 en 7.3.4 handmatig.
+- **Entra-rol:** Global Reader (Exchange, Teams, Security & Compliance).
+- **Fabric (optioneel per klant):** geen API-rechten, maar de app in een
+  beveiligingsgroep die in het Fabric admin portal toegang krijgt tot de
+  alleen-lezen-admin-API's. Zet daarvoor `"fabric": true` in de tenantconfiguratie.
+  Anders krijgen 9.1.x de status ERROR met de melding dat Fabric niet is
+  ingeschakeld, en beoordeelt de auditor ze handmatig.
 
-Het certificaat is standaard 90 dagen geldig. Na de audit:
+Alternatief: samen met een beheerder van de klant
+`./setup/New-CisAuditApp.ps1 -TenantId contoso.onmicrosoft.com -Customer "Contoso BV" -CreateSelfSignedCertificate`.
+Dat maakt dezelfde app met dezelfde rechten en schrijft de tenantconfiguratie.
+
+Na de audit (aanbevolen, staat ook in de klanthandleiding):
 
 ```powershell
 ./setup/Remove-CisAuditApp.ps1 -ConfigPath ./config/tenants/contoso-bv.json -RemoveLocalCertificate
@@ -147,23 +187,25 @@ python -m cisaudit report /tmp/demo              # CONCEPT-rapport
 
 - **Dekking:** alle 161 L1- en L2-controls van CIS M365 Foundations v7.0.0 in 9 secties
   (admin center, Defender, Purview, Intune, Entra ID, Exchange, SharePoint/OneDrive, Teams,
-  Fabric/Power BI). 79 daarvan worden automatisch getoetst; de overige 82 zijn handmatig, met
-  per control een instructie waar en wat de auditor moet controleren.
-- **Waarom handmatig:** instellingen die niet (betrouwbaar) met alleen-lezen-rechten via een API
-  op te halen zijn, zoals de meeste SharePoint-tenantinstellingen (vereisen schrijfrechten in
-  app-only), Intune, PIM, SSPR, Fabric-tenantinstellingen en instellingen die alleen in de portal staan.
-  Die kunnen in volgende versies stap voor stap geautomatiseerd worden.
+  Fabric/Power BI). 143 worden automatisch getoetst; 18 blijven handmatig omdat er geen API
+  voor is (1.1.2, 1.3.7, 1.3.8, 2.2.1, 2.4.1, 2.4.3, 2.4.5, 5.1.2.4-6, 5.1.3.2-3, 5.1.6.1,
+  5.2.4.1-5), met per control een instructie voor de auditor. Ontbreken gegevens bij een
+  geautomatiseerde control (bijv. recht niet gegeven, Fabric niet ingeschakeld), dan krijgt
+  die de status ERROR en staat de handmatige instructie in het beoordelingsbestand.
 - **Versie en nummering:** de controllijst is samengesteld uit eerdere CIS-versies plus de
   gepubliceerde wijzigingen van v7.0.0 (nieuwe, gewijzigde en vervallen controls). Hij is niet
   regel voor regel vergeleken met de gelicentieerde CIS-PDF. Loop id's, titels, niveaus en de
   drempelwaarden (bijv. 2.1.15, 5.2.2.4, 8.2.4) daartegen na en pas `catalog/controls.yaml` aan.
 - **PowerShell nog niet getest tegen een echte tenant.** De Python-kant (toetsen,
-  bewijs, beoordeling, rapport) is getest met voorbeelddata; de collector en het
-  setupscript moeten nog in een testtenant worden gedraaid.
+  bewijs, beoordeling, rapport) is getest met voorbeelddata; de collector, de
+  pre-flight en de setupscripts moeten nog in een testtenant worden gedraaid. Let
+  daarbij vooral op de beta-endpoints (perUserMfa, deviceRegistrationPolicy,
+  admin/appsAndServices, admin/forms), de eigenschapsnamen van Get-PnPTenant en de
+  titels van de Fabric-instellingen in `catalog/parameters.yaml`.
 - **Teams app-only:** controleer of de rol Global Reader voor de gebruikte
   Teams-cmdlets voldoende is; anders geeft de collector een duidelijke fout en
   worden die controls handmatig beoordeeld.
-- **Beheerrollen:** `directoryRoles` toont actieve toewijzingen. PIM-eligible
-  toewijzingen worden (nog) niet meegenomen in 1.1.1 / 1.1.3.
+- **Beheerrollen:** 1.1.1 / 1.1.3 kijken naar actieve toewijzingen (`directoryRoles`);
+  PIM-toewijzingen worden apart beoordeeld in 5.3.1.
 - **AI-ondersteuning** bij de beoordeling (context en advies per bevinding) is
   voorzien als volgende stap; de auditor blijft altijd eindverantwoordelijk.

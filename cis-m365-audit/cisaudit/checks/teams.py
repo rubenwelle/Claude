@@ -125,3 +125,35 @@ def teams_external_chat(raw):
 @check("8.5.9")
 def teams_recording(raw):
     return _meeting(raw, "AllowCloudRecording", False, "Opnemen staat standaard uit", "Opnemen staat standaard aan")
+
+
+@check("8.4.1")
+def teams_app_permissions(raw):
+    p = _global(raw, "teams.appPermissionPolicies")
+    third = p.get("GlobalCatalogAppsType")
+    custom = p.get("PrivateCatalogAppsType")
+    allow_all = lambda t, n: t == "BlockedAppList" and not n  # noqa: E731  (blocklist zonder items = alles toegestaan)
+    ev = {"policy": p.get("Identity"), "GlobalCatalogAppsType": third, "GlobalCatalogAppsCount": p.get("GlobalCatalogAppsCount"),
+          "PrivateCatalogAppsType": custom, "PrivateCatalogAppsCount": p.get("PrivateCatalogAppsCount")}
+    expected = "Apps van derden en aangepaste apps niet allemaal toegestaan (alleen goedgekeurde apps)"
+    if not p:
+        return failed("Global-beleid voor Teams-apps niet gevonden", expected=expected, actual=None, evidence=ev)
+    open_ = [n for n, t, c in (("apps van derden", third, p.get("GlobalCatalogAppsCount")),
+                                ("aangepaste apps", custom, p.get("PrivateCatalogAppsCount"))) if allow_all(t, c)]
+    if open_:
+        return failed(f"Alle {' en '.join(open_)} zijn toegestaan", expected=expected, actual=ev, evidence=ev)
+    return passed("Alleen goedgekeurde apps van derden en aangepaste apps zijn toegestaan", expected=expected, actual=ev, evidence=ev)
+
+
+@check("8.6.1")
+def teams_security_reporting(raw):
+    p = _global(raw, "teams.messagingPolicies")
+    sub = raw.get("exo.reportSubmissionPolicy")
+    sub = sub[0] if isinstance(sub, list) and sub else (sub or {})
+    ev = {"AllowSecurityEndUserReporting": p.get("AllowSecurityEndUserReporting"),
+          "ReportChatMessageEnabled": sub.get("ReportChatMessageEnabled"),
+          "ReportChatMessageToCustomizedAddressEnabled": sub.get("ReportChatMessageToCustomizedAddressEnabled")}
+    expected = "AllowSecurityEndUserReporting = True en meldingen van Teams-berichten ingeschakeld in Defender"
+    if p.get("AllowSecurityEndUserReporting") and (sub.get("ReportChatMessageEnabled") or sub.get("ReportChatMessageToCustomizedAddressEnabled")):
+        return passed("Gebruikers kunnen verdachte Teams-berichten melden", expected=expected, actual=ev, evidence=ev)
+    return failed("Melden van verdachte Teams-berichten is niet volledig ingericht", expected=expected, actual=ev, evidence=ev)

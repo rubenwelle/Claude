@@ -1,0 +1,51 @@
+# Instelbare normwaarden voor de checks.
+# Controleer deze tegen de CIS-PDF (v7.0.0) en pas ze hier aan; de checks lezen ze bij elke run.
+
+# 2.1.11 Uitgebreide lijst met te blokkeren bijlagetypen (anti-malwarebeleid, FileTypes)
+blocked_attachment_types: [
+  ace, ade, adp, ani, apk, app, appinstaller, appx, appxbundle, arj, asp, aspx, bas, bat, bin, cab, chm, cmd, com, cpl,
+  crt, csh, daa, deb, der, dex, diagcab, dll, dmg, docm, dot, dotm, elf, exe, fxp, gadget, grp, hlp, hta, htc, img,
+  inf, ins, iqy, iso, isp, its, jar, jnlp, js, jse, ksh, lha, lib, library-ms, lnk, lzh, mad, maf, mag, mam, maq, mar,
+  mas, mat, mau, mav, maw, mcf, mda, mdb, mde, mdt, mdw, mdz, msc, msh, msh1, msh2, mshxml, msh1xml, msh2xml, msi,
+  msix, msixbundle, msp, mst, nsh, obj, one, onepkg, ops, osd, pcd, pif, pl, plg, prf, prg, ps1, ps1xml, ps2, ps2xml,
+  psc1, psc2, pst, py, pyc, pyo, pyw, pyz, pyzw, rar, reg, rev, scf, scr, sct, settingcontent-ms, shb, shs, slk, svg,
+  sys, tar, tgz, tmp, uif, url, vb, vbe, vbs, vhd, vhdx, vsmacros, vsw, vxd, webpnp, ws, wsc, wsf, wsh, xbap, xll, xnk,
+  xz, z
+]
+
+# 6.1.2 Vereiste mailbox-auditacties
+mailbox_audit_actions:
+  AuditAdmin: [ApplyRecord, Copy, Create, FolderBind, HardDelete, MailItemsAccessed, Move, MoveToDeletedItems, SendAs,
+               SendOnBehalf, Send, SoftDelete, Update, UpdateCalendarDelegation, UpdateFolderPermissions, UpdateInboxRules]
+  AuditDelegate: [ApplyRecord, Create, FolderBind, HardDelete, MailItemsAccessed, Move, MoveToDeletedItems, SendAs,
+                  SendOnBehalf, SoftDelete, Update, UpdateFolderPermissions, UpdateInboxRules]
+  AuditOwner: [ApplyRecord, Create, HardDelete, MailboxLogin, MailItemsAccessed, Move, MoveToDeletedItems, Send,
+               SoftDelete, Update, UpdateCalendarDelegation, UpdateFolderPermissions, UpdateInboxRules]
+
+# Drempelwaarden
+max_devices_per_user: 10            # 5.1.4.2
+max_app_secret_lifetime_days: 180   # 5.1.5.4
+max_app_cert_lifetime_days: 180     # 5.1.5.6
+lockout_threshold_max: 10           # 5.2.3.8
+lockout_duration_min_seconds: 60    # 5.2.3.9
+guest_expiration_max_days: 30       # 7.2.9
+email_attestation_max_days: 15      # 7.2.10
+max_permanent_global_admins: 2      # 5.3.1 (break-glass-accounts mogen permanent zijn)
+
+# 9.1.x Fabric-tenantinstellingen: titel zoals in de Fabric-portal en wat de norm is.
+#   restricted = uit, of alleen aan voor specifieke beveiligingsgroepen
+#   disabled   = uit
+#   enabled    = aan
+fabric_settings:
+  "9.1.1":  {title: "Guest users can access Microsoft Fabric", expect: restricted}
+  "9.1.2":  {title: "Users can invite guest users to collaborate through item sharing and permissions", expect: restricted}
+  "9.1.3":  {title: "Guest users can browse and access Fabric content", expect: restricted}
+  "9.1.4":  {title: "Publish to web", expect: restricted}
+  "9.1.5":  {title: "Interact with and share R and Python visuals", expect: disabled}
+  "9.1.6":  {title: "Allow users to apply sensitivity labels for content", expect: enabled}
+  "9.1.7":  {title: "Allow shareable links to grant access to everyone in your organization", expect: restricted}
+  "9.1.8":  {title: "External data sharing", expect: restricted}
+  "9.1.9":  {title: "Block ResourceKey Authentication", expect: enabled}
+  "9.1.10": {title: "Service principals can use Fabric APIs", expect: restricted}
+  "9.1.11": {title: "Allow service principals to create and use profiles", expect: restricted}
+  "9.1.12": {title: "Service principals can create workspaces, connections, and deployment pipelines", expect: restricted}

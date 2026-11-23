@@ -10,5 +10,5 @@
   "startedAt": "2026-11-23T09:00:00+00:00",
   "finishedAt": "2026-11-23T09:04:12+00:00",
   "operator": "auditor@voorbeeld.nl",
-  "collectorVersion": "0.1.0"
+  "collectorVersion": "0.2.0"
 }

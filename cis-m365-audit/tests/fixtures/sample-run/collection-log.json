@@ -239,12 +239,97 @@
       "durationMs": 120
     },
     {
+      "dataset": "graph.organization",
+      "source": "GET /v1.0/organization",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "ipps.dlpPolicies",
+      "source": "Get-DlpCompliancePolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "ipps.labelPolicies",
+      "source": "Get-LabelPolicy",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.intuneSettings",
+      "source": "GET /v1.0/deviceManagement/settings",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.enrollmentRestrictions",
+      "source": "GET /v1.0/deviceManagement/deviceEnrollmentConfigurations",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.roleAssignmentScheduleInstances",
+      "source": "GET /v1.0/roleManagement/directory/roleAssignmentScheduleInstances",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.roleEligibilitySchedules",
+      "source": "GET /v1.0/roleManagement/directory/roleEligibilitySchedules",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.pimRolePolicies",
+      "source": "GET /v1.0/policies/roleManagementPolicyAssignments (GA, PRA)",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.accessReviews",
+      "source": "GET /v1.0/identityGovernance/accessReviews/definitions",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "spo.tenant",
+      "source": "Get-PnPTenant",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "spo.sites",
+      "source": "Get-PnPTenantSite -IncludeOneDriveSites",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
       "dataset": "teams.federationConfiguration",
       "source": "Get-CsTenantFederationConfiguration",
       "success": false,
       "startedAt": "2026-11-23T09:00:00+00:00",
       "durationMs": 30000,
       "error": "Connect-MicrosoftTeams: rol ontbreekt voor de app-registratie"
+    },
+    {
+      "dataset": "fabric.tenantSettings",
+      "source": "Fabric admin API",
+      "success": false,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 0,
+      "error": "Fabric niet ingeschakeld voor deze klant (fabric = false in de tenantconfiguratie)"
     }
   ]
 }

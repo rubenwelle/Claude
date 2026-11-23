@@ -1,0 +1,18 @@
+{
+  "dataset": "spo.tenant",
+  "source": "Get-PnPTenant",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "EnableAzureADB2BIntegration": true,
+    "OneDriveSharingCapability": "ExternalUserSharingOnly",
+    "DefaultSharingLinkType": "Internal",
+    "DefaultLinkPermission": "View",
+    "GuestSharingGroupAllowListInTenantByPrincipalIdentity": [],
+    "WhoCanShareAllowListInTenant": "",
+    "ExternalUserExpirationRequired": true,
+    "ExternalUserExpireInDays": 30,
+    "EmailAttestationRequired": true,
+    "EmailAttestationReAuthDays": 30,
+    "DisallowInfectedFileDownload": true
+  }
+}

@@ -67,4 +67,4 @@ def labelled(label: str, fn):
 
 
 # Importeren registreert de checks
-from . import admin_center, defender, purview, entra, exchange, sharepoint, teams, conditional_access  # noqa: E402,F401
+from . import admin_center, defender, purview, intune, entra, exchange, sharepoint, teams, conditional_access, pim, fabric  # noqa: E402,F401

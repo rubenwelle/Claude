@@ -49,7 +49,7 @@ def test_expected_statuses(run):
     assert s["5.2.2.3"] == "PASS"
     assert s["5.2.3.4"] == "FAIL"    # piet zonder MFA, gast telt niet mee
     assert s["8.2.1"] == "ERROR"     # dataset niet opgehaald
-    assert s["3.2.1"] == "MANUAL"
+    assert s["3.2.1"] == "PASS" and s["3.2.3"] == "FAIL"   # DLP Copilot alleen in testmodus
     assert s["6.3.2"] == "PASS"
     # v7-uitbreiding
     assert s["1.1.4"] == "FAIL"      # Exchange-admin met E5
@@ -68,7 +68,12 @@ def test_expected_statuses(run):
     assert s["6.5.2"] == "PASS" and s["6.5.4"] == "PASS" and s["6.5.5"] == "FAIL"
     assert s["8.1.1"] == "FAIL" and s["8.5.2"] == "PASS" and s["8.5.5"] == "FAIL"
     assert s["8.2.2"] == "ERROR"     # federatieconfiguratie niet opgehaald
-    assert s["9.1.4"] == "MANUAL"
+    # automatisering handmatige controls
+    assert s["4.1"] == "FAIL" and s["4.2"] == "FAIL"
+    assert s["5.3.1"] == "PASS" and s["5.3.4"] == "PASS" and s["5.3.5"] == "FAIL"
+    assert s["5.1.8.1"] == "NOT_APPLICABLE"   # geen hybride identiteit
+    assert s["7.2.4"] == "FAIL" and s["7.2.9"] == "PASS" and s["7.3.4"] == "FAIL"
+    assert s["9.1.4"] == "ERROR"     # Fabric niet ingeschakeld voor deze klant
 
 
 def test_evidence_files_and_hashes(run):

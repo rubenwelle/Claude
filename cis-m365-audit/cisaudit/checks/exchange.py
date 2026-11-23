@@ -132,3 +132,21 @@ def smtp_auth_disabled(raw):
 def direct_send_rejected(raw):
     return setting_check(raw, "exo.organizationConfig", {"RejectDirectSend": True},
                          "Direct Send wordt geweigerd", "Direct Send wordt niet geweigerd")
+
+
+@check("6.1.2")
+def mailbox_audit_actions(raw):
+    from ..params import param
+    required = {k: set(v) for k, v in param("mailbox_audit_actions").items()}
+    mbx = raw.list("exo.mailboxAudit")
+    bad = []
+    for m in mbx:
+        missing = {k: sorted(req - set(m.get(k) or [])) for k, req in required.items()}
+        missing = {k: v for k, v in missing.items() if v}
+        if missing or m.get("AuditEnabled") is False:
+            bad.append({"mailbox": m.get("UserPrincipalName"), "AuditEnabled": m.get("AuditEnabled"), "missing": missing})
+    expected = "AuditEnabled en alle vereiste auditacties (catalog/parameters.yaml) op elke gebruikersmailbox"
+    ev = {"mailboxes": len(mbx), "nonCompliant": bad[:200], "nonCompliantCount": len(bad)}
+    if bad:
+        return failed(f"{len(bad)} van {len(mbx)} mailboxen missen auditacties", expected=expected, actual=bad[:20], evidence=ev)
+    return passed(f"Auditacties volledig op alle {len(mbx)} mailboxen", expected=expected, actual=[], evidence=ev)

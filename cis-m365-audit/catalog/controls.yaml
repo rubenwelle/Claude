@@ -26,7 +26,7 @@
 benchmark:
   name: CIS Microsoft 365 Foundations Benchmark
   version: "7.0.0"
-  catalog_version: "2026.11-3"
+  catalog_version: "2026.11-4"
 
 sections:
   "1": Microsoft 365 admin center
@@ -189,9 +189,9 @@ controls:
     section: "1"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.adminAppsAndServices]
     rationale_nl: >-
       Voorkomt schaduw-IT via zelf gestarte proefabonnementen en Office Store-apps.
     remediation_nl: >-
@@ -207,9 +207,9 @@ controls:
     section: "1"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.adminForms]
     rationale_nl: >-
       Forms wordt misbruikt om inloggegevens te ontfutselen.
     remediation_nl: >-
@@ -276,9 +276,9 @@ controls:
     section: "1"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [exo.organizationConfig, exo.owaMailboxPolicies]
     rationale_nl: >-
       Bookings-pagina's kunnen extern zichtbaar zijn en worden misbruikt voor phishing of spam.
     remediation_nl: >-
@@ -441,9 +441,9 @@ controls:
     section: "2"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [exo.malwareFilterPolicies]
     rationale_nl: >-
       Een uitgebreide lijst blokkeert ook minder bekende uitvoerbare bestandstypen.
     remediation_nl: >-
@@ -552,9 +552,9 @@ controls:
     section: "2"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [exo.presetPolicyRules, exo.priorityAccounts]
     rationale_nl: >-
       Het strikte vooraf ingestelde beleid geeft de sterkste filtering voor de meest aangevallen accounts.
     remediation_nl: >-
@@ -636,9 +636,9 @@ controls:
     section: "3"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [ipps.dlpPolicies]
     rationale_nl: >-
       DLP voorkomt dat gevoelige informatie onbedoeld de organisatie verlaat.
     remediation_nl: >-
@@ -654,9 +654,9 @@ controls:
     section: "3"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [ipps.dlpPolicies]
     rationale_nl: >-
       Gevoelige informatie wordt ook in Teams-chats en kanalen vaak gedeeld.
     remediation_nl: >-
@@ -671,9 +671,9 @@ controls:
     section: "3"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [ipps.dlpPolicies]
     rationale_nl: >-
       Voorkomt dat Copilot gevoelige gelabelde inhoud verwerkt of samenvat.
     remediation_nl: >-
@@ -688,9 +688,9 @@ controls:
     section: "3"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [ipps.labelPolicies]
     rationale_nl: >-
       Labels maken classificatie en bescherming van informatie mogelijk.
     remediation_nl: >-
@@ -707,9 +707,9 @@ controls:
     section: "4"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.intuneSettings]
     rationale_nl: >-
       Anders voldoen apparaten zonder beleid automatisch aan 'compliant' in Conditional Access.
     remediation_nl: >-
@@ -725,9 +725,9 @@ controls:
     section: "4"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.enrollmentRestrictions]
     rationale_nl: >-
       Voorkomt dat onbeheerde privéapparaten als beheerd apparaat toegang krijgen.
     remediation_nl: >-
@@ -744,9 +744,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.perUserMfa]
     rationale_nl: >-
       Per-gebruiker-MFA botst met Conditional Access en is lastig te beheren.
     remediation_nl: >-
@@ -873,9 +873,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.directorySettings]
     rationale_nl: >-
       Voorkomt wildgroei van groepen, sites en teams.
     remediation_nl: >-
@@ -890,9 +890,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.deviceRegistrationPolicy]
     rationale_nl: >-
       Voorkomt dat willekeurige apparaten aan de organisatie worden gekoppeld.
     remediation_nl: >-
@@ -907,9 +907,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.deviceRegistrationPolicy]
     rationale_nl: >-
       Beperkt misbruik van een gecompromitteerd account om apparaten te registreren.
     remediation_nl: >-
@@ -924,9 +924,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.deviceRegistrationPolicy]
     rationale_nl: >-
       Beperkt de impact van een gecompromitteerd apparaat.
     remediation_nl: >-
@@ -941,9 +941,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.deviceRegistrationPolicy]
     rationale_nl: >-
       Gebruikers horen geen lokale beheerder te worden van hun apparaat.
     remediation_nl: >-
@@ -958,9 +958,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.deviceRegistrationPolicy]
     rationale_nl: >-
       Unieke, roterende lokale beheerderswachtwoorden voorkomen laterale beweging.
     remediation_nl: >-
@@ -1020,9 +1020,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.appManagementPolicy]
     rationale_nl: >-
       Certificaten en managed identities zijn veiliger dan client secrets.
     remediation_nl: >-
@@ -1037,9 +1037,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.appManagementPolicy]
     rationale_nl: >-
       Kortlevende secrets beperken de impact van een lek.
     remediation_nl: >-
@@ -1054,9 +1054,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.appManagementPolicy]
     rationale_nl: >-
       Zelfgekozen secrets zijn zwakker.
     remediation_nl: >-
@@ -1070,9 +1070,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.appManagementPolicy]
     rationale_nl: >-
       Beperkt de impact van een gelekte privésleutel.
     remediation_nl: >-
@@ -1134,9 +1134,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.organization, graph.onPremisesSynchronization]
     rationale_nl: >-
       Maakt detectie van gelekte wachtwoorden en terugval bij storingen mogelijk.
     remediation_nl: >-
@@ -1296,9 +1296,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.conditionalAccessPolicies]
     rationale_nl: >-
       Voorkomt inschrijving van apparaten met een gestolen sessie.
     remediation_nl: >-
@@ -1327,9 +1327,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.conditionalAccessPolicies]
     rationale_nl: >-
       Beperkt de levensduur van sessies en tokens.
     remediation_nl: >-
@@ -1344,9 +1344,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.conditionalAccessPolicies, graph.namedLocations]
     rationale_nl: >-
       Locatie is een nuttig signaal in Conditional Access.
     remediation_nl: >-
@@ -1361,9 +1361,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.conditionalAccessPolicies, graph.namedLocations]
     rationale_nl: >-
       Een groot deel van de aanvallen komt uit landen waar de organisatie niet actief is.
     remediation_nl: >-
@@ -1378,9 +1378,9 @@ controls:
     section: "5"
     level: L2
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.conditionalAccessPolicies]
     rationale_nl: >-
       Bindt tokens aan het apparaat, zodat gestolen tokens onbruikbaar zijn.
     remediation_nl: >-
@@ -1411,9 +1411,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Hoog
-    datasets: []
+    datasets: [graph.authenticationMethodsPolicy]
     rationale_nl: >-
       Context (app-naam en locatie) in meldingen helpt gebruikers frauduleuze verzoeken te herkennen.
     remediation_nl: >-
@@ -1430,9 +1430,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.directorySettings]
     rationale_nl: >-
       Voorkomt wachtwoorden met de bedrijfsnaam, productnamen enz.
     remediation_nl: >-
@@ -1447,9 +1447,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.directorySettings, graph.organization]
     rationale_nl: >-
       Dezelfde regels voor verboden wachtwoorden gelden dan ook on-premises.
     remediation_nl: >-
@@ -1520,9 +1520,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.directorySettings]
     rationale_nl: >-
       Beperkt wachtwoord-raadaanvallen.
     remediation_nl: >-
@@ -1537,9 +1537,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.directorySettings]
     rationale_nl: >-
       Vertraagt geautomatiseerde aanvallen.
     remediation_nl: >-
@@ -1554,9 +1554,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.authenticationMethodsPolicy]
     rationale_nl: >-
       Beperkt goedkeuren van aanmeldingen vanaf minder goed beveiligde apparaten (bijv. smartwatch).
     remediation_nl: >-
@@ -1656,9 +1656,9 @@ controls:
     section: "5"
     level: L2
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.roleAssignmentScheduleInstances, graph.roleEligibilitySchedules]
     rationale_nl: >-
       Met PIM zijn beheerrechten alleen tijdelijk en na goedkeuring actief.
     remediation_nl: >-
@@ -1674,9 +1674,9 @@ controls:
     section: "5"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.accessReviews]
     rationale_nl: >-
       Gasttoegang die niet meer nodig is, wordt periodiek ingetrokken.
     remediation_nl: >-
@@ -1691,9 +1691,9 @@ controls:
     section: "5"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.accessReviews]
     rationale_nl: >-
       Beheerrechten worden periodiek opnieuw verantwoord.
     remediation_nl: >-
@@ -1708,9 +1708,9 @@ controls:
     section: "5"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Hoog
-    datasets: []
+    datasets: [graph.pimRolePolicies]
     rationale_nl: >-
       Voorkomt dat een gecompromitteerd account zelf de zwaarste rol activeert.
     remediation_nl: >-
@@ -1726,9 +1726,9 @@ controls:
     section: "5"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Hoog
-    datasets: []
+    datasets: [graph.pimRolePolicies]
     rationale_nl: >-
       Deze rol kan zichzelf en anderen elke rol geven.
     remediation_nl: >-
@@ -1759,9 +1759,9 @@ controls:
     section: "6"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [exo.mailboxAudit]
     rationale_nl: >-
       Zonder de juiste acties ontbreekt bewijs bij onderzoek.
     remediation_nl: >-
@@ -1953,9 +1953,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Externe gebruikers vallen dan onder Entra-beleid zoals CA en toegangsbeoordelingen.
     remediation_nl: >-
@@ -1984,9 +1984,9 @@ controls:
     section: "7"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       OneDrive bevat vaak persoonlijke werkbestanden die niet extern gedeeld hoeven te worden.
     remediation_nl: >-
@@ -2029,9 +2029,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Ruime standaardlinks leiden tot onbedoeld delen.
     remediation_nl: >-
@@ -2046,9 +2046,9 @@ controls:
     section: "7"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Alleen aangewezen medewerkers kunnen extern delen.
     remediation_nl: >-
@@ -2063,9 +2063,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Voorkomt dat externe toegang onbeperkt blijft bestaan.
     remediation_nl: >-
@@ -2080,9 +2080,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Periodieke herverificatie van gasten met een eenmalige code.
     remediation_nl: >-
@@ -2097,9 +2097,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Bewerkrechten als standaard leiden tot onbedoelde wijzigingen door anderen.
     remediation_nl: >-
@@ -2113,9 +2113,9 @@ controls:
     section: "7"
     level: L2
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.tenant]
     rationale_nl: >-
       Voorkomt verspreiding van malware via SharePoint en OneDrive.
     remediation_nl: >-
@@ -2129,9 +2129,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.sites]
     rationale_nl: >-
       Aangepaste scripts omzeilen beveiligings- en beheermaatregelen.
     remediation_nl: >-
@@ -2146,9 +2146,9 @@ controls:
     section: "7"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [spo.sites]
     rationale_nl: >-
       Aangepaste scripts omzeilen beveiligings- en beheermaatregelen.
     remediation_nl: >-
@@ -2250,9 +2250,9 @@ controls:
     section: "8"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [teams.appPermissionPolicies]
     rationale_nl: >-
       Apps van derden kunnen toegang krijgen tot gesprekken en bestanden.
     remediation_nl: >-
@@ -2395,9 +2395,9 @@ controls:
     section: "8"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [teams.messagingPolicies, exo.reportSubmissionPolicy]
     rationale_nl: >-
       Meldingen van gebruikers helpen aanvallen vroeg te ontdekken.
     remediation_nl: >-
@@ -2415,9 +2415,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Gasten horen alleen toegang te hebben als dat nodig is.
     remediation_nl: >-
@@ -2432,9 +2432,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Voorkomt ongecontroleerde externe toegang.
     remediation_nl: >-
@@ -2449,9 +2449,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Beperkt wat gasten kunnen vinden.
     remediation_nl: >-
@@ -2466,9 +2466,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Hoog
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Gepubliceerde rapporten zijn voor iedereen op internet zichtbaar.
     remediation_nl: >-
@@ -2483,9 +2483,9 @@ controls:
     section: "9"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Scripts in visuals kunnen ongewenste code uitvoeren.
     remediation_nl: >-
@@ -2500,9 +2500,9 @@ controls:
     section: "9"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Labels beschermen ook data die uit Power BI wordt geëxporteerd.
     remediation_nl: >-
@@ -2517,9 +2517,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Links voor 'iedereen in de organisatie' worden makkelijk te breed gedeeld.
     remediation_nl: >-
@@ -2535,9 +2535,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Voorkomt dat datasets direct met andere organisaties worden gedeeld.
     remediation_nl: >-
@@ -2552,9 +2552,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Resource keys geven toegang zonder gebruikersauthenticatie.
     remediation_nl: >-
@@ -2569,9 +2569,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Service principals met brede rechten zijn een aantrekkelijk doelwit.
     remediation_nl: >-
@@ -2586,9 +2586,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Beperkt misbruik van service principals in multitenant-scenario's.
     remediation_nl: >-
@@ -2602,9 +2602,9 @@ controls:
     section: "9"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [fabric.tenantSettings]
     rationale_nl: >-
       Beperkt ongecontroleerde groei van resources door automatisering.
     remediation_nl: >-

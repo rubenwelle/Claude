@@ -100,3 +100,59 @@ def test_all_automated_checks_report_error_without_data(tmp_path):
         assert r.status in ("ERROR", "MANUAL", "NOT_APPLICABLE"), c.id
         if r.status == "ERROR":
             assert r.summary.startswith("Gegevens niet beschikbaar"), f"{c.id}: {r.summary}"
+
+
+def test_fabric_restricted_to_group_passes(tmp_path):
+    from cisaudit.params import param
+    title = param("fabric_settings")["9.1.1"]["title"]
+    raw = make_raw(tmp_path, fabric__tenantSettings=[
+        {"title": title, "enabled": True, "enabledSecurityGroups": [{"name": "Fabric-gasten"}]}])
+    assert REGISTRY["9.1.1"](raw).status == "PASS"
+
+
+def test_fabric_enabled_for_everyone_fails(tmp_path):
+    from cisaudit.params import param
+    title = param("fabric_settings")["9.1.1"]["title"]
+    raw = make_raw(tmp_path, fabric__tenantSettings=[{"title": title, "enabled": True}])
+    assert REGISTRY["9.1.1"](raw).status == "FAIL"
+
+
+def test_permanent_admin_roles_fail_pim(tmp_path):
+    ga = "62e90394-69f5-4237-9190-012177145e10"
+    raw = make_raw(tmp_path,
+                   graph__roleAssignmentScheduleInstances=[
+                       {"roleDefinitionId": ga, "assignmentType": "Assigned", "principal": {"userPrincipalName": f"a{i}@x"}}
+                       for i in range(3)],
+                   graph__roleEligibilitySchedules=[{"roleDefinitionId": ga}])
+    assert REGISTRY["5.3.1"](raw).status == "FAIL"
+
+
+def test_dlp_test_mode_is_not_enforced(tmp_path):
+    raw = make_raw(tmp_path, ipps__dlpPolicies=[{"Name": "x", "Mode": "TestWithNotifications", "Workload": "Teams"}])
+    assert REGISTRY["3.2.1"](raw).status == "FAIL"
+    assert REGISTRY["3.2.2"](raw).status == "FAIL"
+
+
+def test_spo_guest_expiration_too_long(tmp_path):
+    raw = make_raw(tmp_path, spo__tenant={"ExternalUserExpirationRequired": True, "ExternalUserExpireInDays": 60})
+    assert REGISTRY["7.2.9"](raw).status == "FAIL"
+
+
+def test_permissions_file_covers_collector_needs():
+    from pathlib import Path
+    perms = json.loads((Path(__file__).parents[1] / "setup" / "permissions.json").read_text())
+    graph = {p["value"] for api in perms["resources"] if api["name"] == "Microsoft Graph" for p in api["applicationPermissions"]}
+    assert {"Directory.Read.All", "Policy.Read.All", "SharePointTenantSettings.Read.All"} <= graph
+
+
+def test_client_guide_lists_all_permissions():
+    """De klanthandleiding moet gelijk lopen met setup/permissions.json."""
+    from pathlib import Path
+    root = Path(__file__).parents[1]
+    perms = json.loads((root / "setup" / "permissions.json").read_text())
+    guide = (root / "docs" / "klant-handleiding-app-registratie.md").read_text(encoding="utf-8")
+    for api in perms["resources"]:
+        for p in api["applicationPermissions"]:
+            assert f"`{p['value']}`" in guide, p["value"]
+    for r in perms["directoryRoles"]:
+        assert r["name"] in guide
