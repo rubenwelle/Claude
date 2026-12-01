@@ -2,7 +2,7 @@
 
 Een website met hele simpele spelletjes voor kinderen van 1 tot 3 jaar,
 gemaakt voor telefoons en tablets. Geen reclame, geen links naar buiten,
-geen geluidsbestanden: alles draait in de browser. De stem is de
+alles draait in de browser. De stem is de
 Nederlandse voorleesstem van het apparaat zelf.
 
 ## Spelletjes
@@ -11,7 +11,7 @@ Nederlandse voorleesstem van het apparaat zelf.
 |--------|-------------------------------------------------------------------------|
 | Tikken | Waar je tikt verschijnt een vrolijke vorm met een geluidje. Links klinkt laag, rechts hoog. Meerdere vingers tegelijk mag ook. |
 | Typen  | Elke toets laat een grote letter zien en een stem zegt de letter zoals in het Nederlandse alfabet ("kaa"). Cijfers tonen zoveel sterren. Tik op het scherm om het toetsenbord te openen; een echt toetsenbord werkt ook. |
-| Dieren | Tik op een dier: het wiebelt en je hoort het dierengeluid ("boe!"). |
+| Dieren | Tik op een dier: het wiebelt en je hoort een echte opname van dat dier. Zie `geluiden/BRONNEN.md` voor de makers. |
 | Ballonnen | Ballonnen zweven omhoog; hoe minder er op het scherm zijn, hoe sneller ze komen. Tik erop en ze knappen met confetti en een plop. |
 
 ## Kindveilig

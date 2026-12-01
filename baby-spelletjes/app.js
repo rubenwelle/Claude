@@ -114,7 +114,34 @@ const Geluid = (() => {
     return true;
   }
 
-  return { start, noot, plop, spreek };
+  // Opnames (mp3) één keer laden en daarna direct afspelen via Web Audio
+  const opnames = {};
+  function laad(url) {
+    if (opnames[url]) return opnames[url];
+    opnames[url] = fetch(url)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(data => new Promise((ok, fout) => {
+        const c = start();
+        if (!c) return fout(new Error('geen audio'));
+        // Callback-vorm werkt ook op oudere iPhones
+        c.decodeAudioData(data, ok, fout);
+      }))
+      .catch(e => { delete opnames[url]; throw e; });
+    return opnames[url];
+  }
+
+  // Speelt een opname af; geeft false terug als dat (nog) niet lukt
+  function speel(url, alsHetNietLukt) {
+    laad(url).then(buffer => {
+      const c = start();
+      const bron = c.createBufferSource();
+      bron.buffer = buffer;
+      bron.connect(c.destination);
+      bron.start();
+    }).catch(() => alsHetNietLukt && alsHetNietLukt());
+  }
+
+  return { start, noot, plop, spreek, laad, speel };
 })();
 
 /* =========================================================
@@ -388,12 +415,17 @@ spellen.dieren = (() => {
     void knop.offsetWidth;
     knop.classList.add('wiebel');
     tekstEl.textContent = `${d.geluid}!`;
-    Geluid.spreek(`${d.geluid}!`) || Geluid.noot(Number(knop.dataset.i) * 2);
+    // Echte opname van het dier; lukt dat niet, dan zegt de stem het geluid
+    Geluid.speel(`geluiden/${d.naam}.mp3`, () => Geluid.spreek(`${d.geluid}!`) || Geluid.noot(Number(knop.dataset.i) * 2));
     if (navigator.vibrate) navigator.vibrate(20);
   });
 
   return {
-    start() { tekstEl.textContent = 'Tik op een dier'; },
+    start() {
+      tekstEl.textContent = 'Tik op een dier';
+      // Alvast laden, zodat het geluid meteen klinkt bij de eerste tik
+      DIEREN.forEach(d => Geluid.laad(`geluiden/${d.naam}.mp3`).catch(() => {}));
+    },
     stop() {},
   };
 })();
