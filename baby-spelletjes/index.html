@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#2b2d42">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Speeltuin">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="manifest" href="manifest.json">
+  <title>Baby Speeltuin</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Startscherm -->
+  <main id="menu" class="scherm actief">
+    <h1>Speeltuin</h1>
+    <div class="knoppen">
+      <button class="spelknop" data-spel="tikken" style="--kleur:#ff7aa2">
+        <span class="icoon">✨</span>
+        <span class="naam">Tikken</span>
+      </button>
+    </div>
+    <p class="hint">Meer spelletjes volgen binnenkort.</p>
+  </main>
+
+  <!-- Spel: Tikken -->
+  <section id="tikken" class="scherm spel"></section>
+
+  <!-- Terugknop: lang indrukken zodat een kind niet per ongeluk wegklikt -->
+  <button id="terug" aria-label="Houd ingedrukt om terug te gaan">
+    <svg viewBox="0 0 44 44" aria-hidden="true">
+      <circle class="ring-bg" cx="22" cy="22" r="19"/>
+      <circle class="ring" cx="22" cy="22" r="19"/>
+    </svg>
+    <span>🏠</span>
+  </button>
+
+  <script src="app.js"></script>
+</body>
+</html>

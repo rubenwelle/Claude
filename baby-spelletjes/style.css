@@ -1,0 +1,139 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: #2b2d42;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  /* Geen zoom, geen tekstselectie, geen lang-indrukken-menu */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scherm {
+  position: fixed;
+  inset: 0;
+  display: none;
+}
+.scherm.actief { display: flex; }
+
+/* ---------- Startscherm ---------- */
+#menu {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  padding: 24px;
+  background: radial-gradient(circle at 30% 20%, #4a4e8a, #2b2d42 70%);
+}
+#menu h1 {
+  font-size: clamp(36px, 10vw, 64px);
+  letter-spacing: 1px;
+  text-shadow: 0 4px 0 rgba(0,0,0,.25);
+}
+.knoppen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  justify-content: center;
+}
+.spelknop {
+  width: min(42vw, 200px);
+  aspect-ratio: 1;
+  border: none;
+  border-radius: 32px;
+  background: var(--kleur);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 8px 0 rgba(0,0,0,.25);
+  cursor: pointer;
+  transition: transform .1s;
+}
+.spelknop:active { transform: translateY(4px) scale(.97); box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+.spelknop .icoon { font-size: clamp(48px, 14vw, 80px); }
+.spelknop .naam { font-size: clamp(20px, 5vw, 28px); font-weight: 700; }
+.hint { opacity: .6; font-size: 15px; }
+
+/* ---------- Terugknop (lang indrukken) ---------- */
+#terug {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: calc(12px + env(safe-area-inset-left));
+  width: 56px;
+  height: 56px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255,255,255,.12);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  z-index: 10;
+  opacity: .5;
+}
+body.in-spel #terug { display: flex; }
+#terug svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+#terug circle { fill: none; stroke-width: 4; }
+#terug .ring-bg { stroke: transparent; }
+#terug .ring {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+}
+#terug.vasthouden { opacity: 1; }
+#terug.vasthouden .ring {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1.5s linear;
+}
+
+/* ---------- Spel: Tikken ---------- */
+#tikken {
+  overflow: hidden;
+  background: hsl(var(--tint, 230), 35%, 22%);
+  transition: background 1.2s;
+}
+.vorm {
+  position: absolute;
+  width: var(--maat);
+  height: var(--maat);
+  margin: calc(var(--maat) / -2) 0 0 calc(var(--maat) / -2);
+  pointer-events: none;
+  animation: plop 1.6s ease-out forwards;
+}
+.vorm svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 10px rgba(0,0,0,.3)); }
+
+@keyframes plop {
+  0%   { transform: scale(0) rotate(var(--draai-start)); opacity: 1; }
+  25%  { transform: scale(1.15) rotate(0deg); opacity: 1; }
+  40%  { transform: scale(1) rotate(0deg); opacity: 1; }
+  100% { transform: scale(.9) translateY(-40px) rotate(var(--draai-eind)); opacity: 0; }
+}
+
+.ring-golf {
+  position: absolute;
+  width: 20px; height: 20px;
+  margin: -10px 0 0 -10px;
+  border-radius: 50%;
+  border: 4px solid var(--kleur);
+  pointer-events: none;
+  animation: golf .8s ease-out forwards;
+}
+@keyframes golf {
+  from { transform: scale(1); opacity: .9; }
+  to   { transform: scale(12); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vorm { animation-duration: 2.4s; }
+  .ring-golf { display: none; }
+}
