@@ -30,14 +30,15 @@ Nederlandse voorleesstem van het apparaat zelf.
 
 ## Lokaal testen
 
-Open `index.html` direct in een browser, of start een kleine webserver
-in deze map:
+Start de meegeleverde server in deze map:
 
 ```
-python3 -m http.server 8000
+python3 server.py
 ```
 
-en ga op je telefoon (zelfde wifi) naar `http://<ip-van-je-pc>:8000`.
+Hij laat het adres voor je telefoon zien (zelfde wifi), bijvoorbeeld
+`http://192.168.2.32:8080`. De server zegt tegen de telefoon dat hij niets
+mag onthouden, zodat je na een `git pull` altijd de nieuwste versie ziet.
 
 ## Bestanden
 
@@ -46,3 +47,4 @@ en ga op je telefoon (zelfde wifi) naar `http://<ip-van-je-pc>:8000`.
 | `index.html` | Startscherm, speelvelden en de terugknop       |
 | `style.css`  | Opmaak en animaties                            |
 | `app.js`     | Geluid (Web Audio), navigatie en de spelletjes |
+| `server.py`  | Lokale webserver zonder cache                  |
