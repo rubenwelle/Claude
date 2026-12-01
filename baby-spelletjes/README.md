@@ -15,7 +15,10 @@ geen geluidsbestanden: alles draait in de browser.
 - **Terug naar het menu** gaat alleen door het huisje linksboven 1,5 seconde
   ingedrukt te houden. Kort tikken doet niets.
 - Zoomen, scrollen en het lang-indrukken-menu zijn uitgezet.
-- Zet de telefoon vast in de browser, zodat je kind de site niet uit kan:
+- **Schermvullend:** open de site in Safari, tik op Deel > "Zet op beginscherm".
+  Via het icoon "Speeltuin" opent hij zonder adresbalk, over het hele scherm.
+  (Op Android: menu > "Toevoegen aan startscherm".)
+- Zet de telefoon vast in de app, zodat je kind er niet uit kan:
   - **iPhone/iPad:** Instellingen > Toegankelijkheid > Begeleide toegang.
     Daarna 3x op de zijknop drukken in de browser.
   - **Android:** Instellingen > Beveiliging > Scherm vastzetten
