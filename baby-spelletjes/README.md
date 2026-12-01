@@ -10,9 +10,9 @@ Nederlandse voorleesstem van het apparaat zelf.
 | Spel   | Wat gebeurt er                                                          |
 |--------|-------------------------------------------------------------------------|
 | Tikken | Waar je tikt verschijnt een vrolijke vorm met een geluidje. Links klinkt laag, rechts hoog. Meerdere vingers tegelijk mag ook. |
-| Typen  | Elke toets laat een grote letter zien met een plaatje, en een stem zegt "k, van kat". Cijfers tonen zoveel sterren. Tik op het scherm om het toetsenbord te openen; een echt toetsenbord werkt ook. |
-| Dieren | Tik op een dier: het wiebelt en een stem zegt "De koe zegt: boe!" |
-| Ballonnen | Ballonnen zweven omhoog. Tik erop en ze knappen met confetti en een plop. |
+| Typen  | Elke toets laat een grote letter zien en een stem zegt de letter zoals in het Nederlandse alfabet ("kaa"). Cijfers tonen zoveel sterren. Tik op het scherm om het toetsenbord te openen; een echt toetsenbord werkt ook. |
+| Dieren | Tik op een dier: het wiebelt en je hoort het dierengeluid ("boe!"). |
+| Ballonnen | Ballonnen zweven omhoog; hoe minder er op het scherm zijn, hoe sneller ze komen. Tik erop en ze knappen met confetti en een plop. |
 
 ## Kindveilig
 
