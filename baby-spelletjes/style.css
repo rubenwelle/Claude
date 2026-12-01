@@ -137,3 +137,121 @@ body.in-spel #terug { display: flex; }
   .vorm { animation-duration: 2.4s; }
   .ring-golf { display: none; }
 }
+
+/* Startscherm: 2x2 raster op telefoon */
+.knoppen { display: grid; grid-template-columns: repeat(2, auto); }
+@media (min-width: 900px) { .knoppen { grid-template-columns: repeat(4, auto); } }
+.spelknop { width: min(40vw, 190px); }
+
+/* ---------- Spel: Typen ---------- */
+#typen {
+  flex-direction: column;
+  align-items: center;
+  background: #1d3557;
+  overflow: hidden;
+}
+.typ-podium {
+  height: calc(var(--zichtbaar, 100dvh) * .62);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.typ-letter {
+  font-size: min(42vw, calc(var(--zichtbaar, 100dvh) * .36));
+  line-height: 1;
+  font-weight: 900;
+  color: var(--letterkleur, #ffca3a);
+  text-shadow: 0 8px 0 rgba(0,0,0,.25);
+}
+.typ-letter.hop { animation: hop .45s cubic-bezier(.3,1.6,.5,1); }
+@keyframes hop { from { transform: scale(.3) rotate(-15deg); } to { transform: scale(1) rotate(0); } }
+.typ-woord { font-size: clamp(28px, 8vw, 48px); font-weight: 700; min-height: 1.3em; }
+.typ-spoor {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 92vw;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+.typ-spoor span { flex: none; }
+.typ-hint { margin-top: 16px; opacity: .7; font-size: 20px; pointer-events: none; }
+#typen.toetsenbord-open .typ-hint { display: none; }
+#typ-invoer {
+  position: absolute;
+  bottom: 0; left: 0;
+  width: 1px; height: 1px;
+  opacity: 0;
+  font-size: 16px; /* voorkomt inzoomen op iPhone */
+  border: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* ---------- Spel: Dieren ---------- */
+#dieren {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: calc(76px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background: #2d6a4f;
+}
+.dieren-raster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  width: min(100%, 520px);
+}
+@media (min-aspect-ratio: 1/1) { .dieren-raster { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 760px); } }
+.dier {
+  aspect-ratio: 1;
+  max-height: 24dvh;
+  justify-self: center;
+  width: 100%;
+  border: none;
+  border-radius: 28px;
+  background: rgba(255,255,255,.9);
+  font-size: min(18vw, 13dvh);
+  line-height: 1;
+  box-shadow: 0 6px 0 rgba(0,0,0,.2);
+}
+.dier.wiebel { animation: wiebel .6s ease; }
+@keyframes wiebel {
+  0%, 100% { transform: rotate(0) scale(1); }
+  20% { transform: rotate(-12deg) scale(1.12); }
+  40% { transform: rotate(10deg) scale(1.12); }
+  60% { transform: rotate(-6deg) scale(1.06); }
+  80% { transform: rotate(4deg) scale(1.03); }
+}
+.dier-tekst { font-size: clamp(26px, 7vw, 44px); font-weight: 800; min-height: 1.3em; text-align: center; }
+
+/* ---------- Spel: Ballonnen ---------- */
+#ballonnen {
+  overflow: hidden;
+  background: linear-gradient(#8ecae6, #cdeffd);
+}
+.ballon {
+  position: absolute;
+  left: 0; top: 0;
+  width: var(--b, 110px);
+  height: calc(var(--b, 110px) * 1.6);
+  will-change: transform;
+}
+.ballon svg { width: 100%; height: 100%; display: block; pointer-events: none; }
+.snipper {
+  position: absolute;
+  width: 12px; height: 12px;
+  border-radius: 3px;
+  pointer-events: none;
+  animation: snipper .7s ease-out forwards;
+}
+@keyframes snipper {
+  to { transform: translate(var(--dx), var(--dy)) rotate(260deg); opacity: 0; }
+}

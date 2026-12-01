@@ -53,7 +53,61 @@ const Geluid = (() => {
     osc.stop(nu + 1); osc2.stop(nu + 1);
   }
 
-  return { start, noot };
+  // "Plop" voor een knappende ballon: kort ruisje met dalende toon
+  function plop() {
+    const c = start();
+    if (!c) return;
+    const nu = c.currentTime;
+    const lengte = Math.floor(c.sampleRate * 0.12);
+    const buffer = c.createBuffer(1, lengte, c.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < lengte; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / lengte, 3);
+    const ruis = c.createBufferSource();
+    ruis.buffer = buffer;
+    const filter = c.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1800, nu);
+    filter.frequency.exponentialRampToValueAtTime(400, nu + 0.12);
+    const volume = c.createGain();
+    volume.gain.value = 0.9;
+    ruis.connect(filter).connect(volume).connect(c.destination);
+    ruis.start(nu);
+
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.frequency.setValueAtTime(700, nu);
+    osc.frequency.exponentialRampToValueAtTime(120, nu + 0.15);
+    g.gain.setValueAtTime(0.3, nu);
+    g.gain.exponentialRampToValueAtTime(0.0001, nu + 0.18);
+    osc.connect(g).connect(c.destination);
+    osc.start(nu); osc.stop(nu + 0.2);
+  }
+
+  // Een Nederlandse stem van het apparaat zelf (spraaksynthese)
+  let stem = null;
+  function kiesStem() {
+    if (!window.speechSynthesis) return;
+    const stemmen = speechSynthesis.getVoices();
+    stem = stemmen.find(v => /^nl[-_]NL/i.test(v.lang)) || stemmen.find(v => /^nl/i.test(v.lang)) || null;
+  }
+  if (window.speechSynthesis) {
+    kiesStem();
+    speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', kiesStem);
+  }
+
+  function spreek(tekst) {
+    if (!window.speechSynthesis) return false;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(tekst);
+    u.lang = 'nl-NL';
+    if (stem) u.voice = stem;
+    u.rate = 0.85;
+    u.pitch = 1.25;
+    speechSynthesis.speak(u);
+    return true;
+  }
+
+  return { start, noot, plop, spreek };
 })();
 
 /* =========================================================
@@ -77,6 +131,8 @@ function startSpel(naam) {
 
 function naarMenu() {
   huidigSpel && huidigSpel.stop && huidigSpel.stop();
+  window.speechSynthesis && speechSynthesis.cancel();
+  document.activeElement && document.activeElement.blur && document.activeElement.blur();
   huidigSpel = null;
   toonScherm('menu');
 }
@@ -191,5 +247,258 @@ spellen.tikken = (() => {
   return {
     start() {},
     stop() { veld.innerHTML = ''; },
+  };
+})();
+
+const KLEUREN_FEEST = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff7aa2', '#00c2a8', '#ff924c'];
+const kies = lijst => lijst[Math.floor(Math.random() * lijst.length)];
+
+/* =========================================================
+   Spel: Typen
+   Elke toets laat een grote letter zien, met een plaatje en
+   een stem die de letter en het woord zegt. Werkt met het
+   schermtoetsenbord van de telefoon en met een echt toetsenbord.
+   ========================================================= */
+spellen.typen = (() => {
+  const veld = document.getElementById('typen');
+  const letterEl = document.getElementById('typ-letter');
+  const woordEl = document.getElementById('typ-woord');
+  const spoorEl = document.getElementById('typ-spoor');
+  const invoer = document.getElementById('typ-invoer');
+
+  const WOORDEN = {
+    A: ['🐵', 'aap'], B: ['🐻', 'beer'], C: ['🍋', 'citroen'], D: ['🐬', 'dolfijn'],
+    E: ['🦆', 'eend'], F: ['🚲', 'fiets'], G: ['🦒', 'giraf'], H: ['🐶', 'hond'],
+    I: ['🍦', 'ijsje'], J: ['🧥', 'jas'], K: ['🐱', 'kat'], L: ['🦁', 'leeuw'],
+    M: ['🌙', 'maan'], N: ['👃', 'neus'], O: ['🐘', 'olifant'], P: ['🐴', 'paard'],
+    Q: ['', ''], R: ['🚀', 'raket'], S: ['🐌', 'slak'], T: ['🚂', 'trein'],
+    U: ['🦉', 'uil'], V: ['🐟', 'vis'], W: ['🐳', 'walvis'], X: ['', ''],
+    Y: ['', ''], Z: ['☀️', 'zon'],
+  };
+  const ALFABET = Object.keys(WOORDEN);
+  const CIJFERS = ['nul', 'een', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen'];
+  let toonIndex = 0;
+
+  function toon(teken) {
+    if (!teken || !teken.trim()) return;
+    const letter = teken.toLocaleUpperCase('nl');
+    const kleur = kies(KLEUREN_FEEST);
+
+    letterEl.textContent = letter;
+    letterEl.style.setProperty('--letterkleur', kleur);
+    letterEl.classList.remove('hop');
+    void letterEl.offsetWidth; // animatie opnieuw starten
+    letterEl.classList.add('hop');
+
+    const woord = WOORDEN[letter];
+    if (woord && woord[1]) {
+      woordEl.textContent = `${woord[0]} ${woord[1]}`;
+      Geluid.spreek(`${letter.toLowerCase()}, van ${woord[1]}`) || Geluid.noot(toonIndex++);
+    } else if (/[0-9]/.test(letter)) {
+      woordEl.textContent = '⭐'.repeat(Math.max(1, Number(letter)));
+      Geluid.spreek(CIJFERS[Number(letter)]) || Geluid.noot(toonIndex++);
+    } else {
+      woordEl.textContent = '';
+      if (/\p{L}/u.test(letter)) Geluid.spreek(letter.toLowerCase());
+      else Geluid.noot(toonIndex++);
+    }
+
+    const span = document.createElement('span');
+    span.textContent = letter;
+    span.style.color = kleur;
+    spoorEl.appendChild(span);
+    while (spoorEl.children.length > 30) spoorEl.firstChild.remove();
+  }
+
+  // Schermtoetsenbord: het verborgen invoerveld vangt alle tekens op
+  invoer.addEventListener('input', () => {
+    const tekens = Array.from(invoer.value);
+    invoer.value = '';
+    if (tekens.length) toon(tekens[tekens.length - 1]);
+  });
+
+  // Echt toetsenbord als het invoerveld geen focus heeft
+  document.addEventListener('keydown', e => {
+    if (huidigSpel !== spellen.typen || document.activeElement === invoer) return;
+    if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) { e.preventDefault(); toon(e.key); }
+  });
+
+  // Tikken op het scherm opent het toetsenbord en laat ook al een letter zien
+  veld.addEventListener('click', e => {
+    if (e.target.closest('#terug')) return;
+    invoer.focus();
+    if (!veld.classList.contains('toetsenbord-open')) toon(kies(ALFABET.filter(l => WOORDEN[l][1])));
+  });
+
+  // Ruimte boven het toetsenbord bijhouden, zodat de letter zichtbaar blijft
+  function pasAan() {
+    const vv = window.visualViewport;
+    const hoogte = vv ? vv.height : window.innerHeight;
+    veld.style.setProperty('--zichtbaar', hoogte + 'px');
+    veld.classList.toggle('toetsenbord-open', hoogte < window.innerHeight * 0.8);
+    if (vv && vv.offsetTop) window.scrollTo(0, 0);
+  }
+  if (window.visualViewport) {
+    visualViewport.addEventListener('resize', pasAan);
+    visualViewport.addEventListener('scroll', pasAan);
+  }
+
+  return {
+    start() {
+      spoorEl.textContent = '';
+      woordEl.textContent = '🐵 aap';
+      letterEl.textContent = 'A';
+      pasAan();
+      // Op een computer meteen klaar om te typen; op een telefoon pas na een tik
+      if (!matchMedia('(pointer: coarse)').matches) invoer.focus();
+    },
+    stop() { invoer.blur(); },
+  };
+})();
+
+/* =========================================================
+   Spel: Dieren
+   Tik op een dier: het wiebelt en een stem zegt wat het dier zegt.
+   ========================================================= */
+spellen.dieren = (() => {
+  const raster = document.getElementById('dieren-raster');
+  const tekstEl = document.getElementById('dier-tekst');
+  const DIEREN = [
+    { emoji: '🐮', naam: 'koe', geluid: 'boe', lidwoord: 'de' },
+    { emoji: '🐷', naam: 'varken', geluid: 'knor knor', lidwoord: 'het' },
+    { emoji: '🐶', naam: 'hond', geluid: 'woef woef', lidwoord: 'de' },
+    { emoji: '🐱', naam: 'poes', geluid: 'miauw', lidwoord: 'de' },
+    { emoji: '🐑', naam: 'schaap', geluid: 'bèèè', lidwoord: 'het' },
+    { emoji: '🦆', naam: 'eend', geluid: 'kwak kwak', lidwoord: 'de' },
+  ];
+
+  raster.innerHTML = DIEREN.map((d, i) =>
+    `<button class="dier" data-i="${i}" aria-label="${d.naam}">${d.emoji}</button>`).join('');
+
+  raster.addEventListener('pointerdown', e => {
+    const knop = e.target.closest('.dier');
+    if (!knop) return;
+    e.preventDefault();
+    const d = DIEREN[Number(knop.dataset.i)];
+    knop.classList.remove('wiebel');
+    void knop.offsetWidth;
+    knop.classList.add('wiebel');
+    tekstEl.textContent = `${d.geluid}!`;
+    const zin = `${d.lidwoord === 'het' ? 'Het' : 'De'} ${d.naam} zegt: ${d.geluid}!`;
+    Geluid.spreek(zin) || Geluid.noot(Number(knop.dataset.i) * 2);
+    if (navigator.vibrate) navigator.vibrate(20);
+  });
+
+  return {
+    start() { tekstEl.textContent = 'Tik op een dier'; },
+    stop() {},
+  };
+})();
+
+/* =========================================================
+   Spel: Ballonnen
+   Ballonnen zweven omhoog. Tik erop en ze knappen met confetti.
+   ========================================================= */
+spellen.ballonnen = (() => {
+  const veld = document.getElementById('ballonnen');
+  const MAX = 7;
+  let ballonnen = [];
+  let frame = null;
+  let laatste = 0;
+  let volgendeOver = 0;
+
+  function ballonSvg(kleur) {
+    return `<svg viewBox="0 0 100 160">
+      <path d="M50 108 Q44 130 54 145 Q60 155 50 160" stroke="#fff" stroke-width="2.5" fill="none" opacity=".8"/>
+      <ellipse cx="50" cy="52" rx="44" ry="52" fill="${kleur}"/>
+      <ellipse cx="34" cy="32" rx="10" ry="16" fill="#fff" opacity=".35" transform="rotate(-20 34 32)"/>
+      <polygon points="44,104 56,104 50,112" fill="${kleur}"/>
+    </svg>`;
+  }
+
+  function nieuweBallon() {
+    const rect = veld.getBoundingClientRect();
+    const maat = Math.round(Math.min(rect.width, rect.height) * (0.22 + Math.random() * 0.08));
+    const kleur = kies(KLEUREN_FEEST);
+    const el = document.createElement('div');
+    el.className = 'ballon';
+    el.style.setProperty('--b', maat + 'px');
+    el.innerHTML = ballonSvg(kleur);
+    const b = {
+      el, kleur, maat,
+      x: Math.random() * (rect.width - maat),
+      y: rect.height + 10,
+      snelheid: rect.height / (7 + Math.random() * 4), // pixels per seconde
+      fase: Math.random() * Math.PI * 2,
+    };
+    el.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); knal(b, e); });
+    veld.appendChild(el);
+    ballonnen.push(b);
+  }
+
+  function knal(b, e) {
+    if (!b.el.isConnected) return;
+    const rect = veld.getBoundingClientRect();
+    const cx = e.clientX - rect.left;
+    const cy = e.clientY - rect.top;
+    for (let i = 0; i < 14; i++) {
+      const s = document.createElement('div');
+      s.className = 'snipper';
+      const hoek = (i / 14) * Math.PI * 2;
+      const afstand = 60 + Math.random() * 70;
+      s.style.left = cx + 'px';
+      s.style.top = cy + 'px';
+      s.style.background = i % 2 ? b.kleur : kies(KLEUREN_FEEST);
+      s.style.setProperty('--dx', Math.cos(hoek) * afstand + 'px');
+      s.style.setProperty('--dy', Math.sin(hoek) * afstand + 'px');
+      s.addEventListener('animationend', () => s.remove());
+      veld.appendChild(s);
+    }
+    b.el.remove();
+    ballonnen = ballonnen.filter(x => x !== b);
+    Geluid.plop();
+    if (navigator.vibrate) navigator.vibrate(30);
+  }
+
+  function stap(tijd) {
+    const dt = laatste ? Math.min(0.05, (tijd - laatste) / 1000) : 0;
+    laatste = tijd;
+    volgendeOver -= dt;
+    if (volgendeOver <= 0 && ballonnen.length < MAX) {
+      nieuweBallon();
+      volgendeOver = 0.8 + Math.random() * 0.9;
+    }
+    for (const b of ballonnen) {
+      b.y -= b.snelheid * dt;
+      b.fase += dt * 1.5;
+      const zwaai = Math.sin(b.fase) * 14;
+      b.el.style.transform = `translate(${b.x + zwaai}px, ${b.y}px) rotate(${zwaai / 3}deg)`;
+      if (b.y < -b.maat * 1.7) b.el.remove();
+    }
+    ballonnen = ballonnen.filter(b => b.el.isConnected);
+    frame = requestAnimationFrame(stap);
+  }
+
+  // Tikken naast een ballon geeft ook een klein geluidje
+  veld.addEventListener('pointerdown', e => {
+    if (e.target === veld) Geluid.noot(Math.floor(Math.random() * 5));
+  });
+
+  return {
+    start() {
+      laatste = 0;
+      volgendeOver = 0;
+      frame = requestAnimationFrame(stap);
+      // Begin met een paar ballonnen die al onderweg zijn
+      setTimeout(() => {
+        const rect = veld.getBoundingClientRect();
+        for (let i = 0; i < 3; i++) { nieuweBallon(); ballonnen[ballonnen.length - 1].y = rect.height * (0.3 + i * 0.22); }
+      }, 0);
+    },
+    stop() {
+      cancelAnimationFrame(frame);
+      ballonnen = [];
+      veld.innerHTML = '';
+    },
   };
 })();

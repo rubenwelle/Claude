@@ -22,12 +22,43 @@
         <span class="icoon">✨</span>
         <span class="naam">Tikken</span>
       </button>
+      <button class="spelknop" data-spel="typen" style="--kleur:#1982c4">
+        <span class="icoon">🔤</span>
+        <span class="naam">Typen</span>
+      </button>
+      <button class="spelknop" data-spel="dieren" style="--kleur:#8ac926">
+        <span class="icoon">🐮</span>
+        <span class="naam">Dieren</span>
+      </button>
+      <button class="spelknop" data-spel="ballonnen" style="--kleur:#ff924c">
+        <span class="icoon">🎈</span>
+        <span class="naam">Ballonnen</span>
+      </button>
     </div>
-    <p class="hint">Meer spelletjes volgen binnenkort.</p>
   </main>
 
   <!-- Spel: Tikken -->
   <section id="tikken" class="scherm spel"></section>
+
+  <!-- Spel: Typen -->
+  <section id="typen" class="scherm spel">
+    <div class="typ-podium">
+      <div class="typ-letter" id="typ-letter">A</div>
+      <div class="typ-woord" id="typ-woord">🐵 aap</div>
+    </div>
+    <div class="typ-spoor" id="typ-spoor"></div>
+    <div class="typ-hint" id="typ-hint">Tik hier om te typen ⌨️</div>
+    <input id="typ-invoer" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Typ een letter">
+  </section>
+
+  <!-- Spel: Dieren -->
+  <section id="dieren" class="scherm spel">
+    <div class="dieren-raster" id="dieren-raster"></div>
+    <div class="dier-tekst" id="dier-tekst"></div>
+  </section>
+
+  <!-- Spel: Ballonnen -->
+  <section id="ballonnen" class="scherm spel"></section>
 
   <!-- Terugknop: lang indrukken zodat een kind niet per ongeluk wegklikt -->
   <button id="terug" aria-label="Houd ingedrukt om terug te gaan">
