@@ -48,20 +48,76 @@ docker compose up -d    # opnieuw starten met de nieuwe instellingen
 
 ## Met een echte testtenant
 
-1. Maak de app-registratie in jullie tenant met `http://localhost:8001` als adres:
-   ```bash
-   pwsh ./setup/New-CisAuditMultiTenantApp.ps1 -BaseUrl http://localhost:8001 -CertificatePath ./cis-audit.cer
-   ```
-   Een certificaat maak je met de openssl-regels uit `deploy/install.sh`.
-2. Zet het certificaat in `deploy/local/cert/`: `cis-audit.pfx` en het wachtwoord in het bestand
-   `cis_cert_password`.
-3. Zet in `deploy/local/.env` de waarde `CIS_APP_ID=<app-ID>` en start opnieuw: `docker compose up -d`.
+Voor een testtenant maak je de audit-app het makkelijkst in de testtenant zelf: dan is jouw
+testtenant tegelijk "eigen tenant" en "klant". (In productie staat de app in jullie eigen tenant
+en geven klanten toestemming via de link.) Alles gebeurt vanuit `deploy/local/`; PowerShell op de
+VM zelf is niet nodig, het script draait in de container.
 
-Let op: Microsoft staat `http://` alleen toe voor `localhost`. De terugkeer na de toestemmingslink
-en het inloggen met Microsoft werken dus alleen als je de webapp op de VM zelf via
-`http://localhost:8001` opent. Via `http://<ip-van-de-vm>` werkt daarvoor alleen de VM-opzet met HTTPS
-uit `docs/webapp-installatie.md` (Caddy met `tls internal`). Toegang controleren en audits starten
-werken wel via het IP.
+**1. Certificaat maken**
+
+```bash
+./maak-certificaat.sh
+```
+
+Dit zet `cis-audit.cer`, `cis-audit.pfx` en `cis_cert_password` in `cert/` (niet in git).
+
+**2. Adres instellen** in `.env` (`cp .env.example .env` als je die nog niet hebt):
+
+```
+CIS_LOCAL_BASE_URL=http://localhost:8001
+```
+
+Microsoft accepteert `http://` alleen voor `localhost`. Open de webapp daarom via
+`http://localhost:8001`, niet via het IP van de VM; zie *Vanaf je eigen computer* hieronder.
+
+**3. App-registratie maken in de testtenant**
+
+```bash
+docker compose build
+docker compose run --rm web pwsh -File setup/New-CisAuditMultiTenantApp.ps1 \
+  -BaseUrl http://localhost:8001 -CertificatePath /certs/cis-audit.cer -UseDeviceCode
+```
+
+Ga naar <https://microsoft.com/devicelogin>, vul de code in en log in met een beheerder van de
+testtenant (Global Administrator of Application Administrator). Het script maakt de app *CIS Audit*
+met alle leesrechten, het certificaat en de redirect-URI `http://localhost:8001/consent/callback`,
+en toont het app-ID.
+
+**4. App-ID instellen** in `.env` en opnieuw starten:
+
+```
+CIS_APP_ID=<app-ID uit stap 3>
+```
+
+```bash
+docker compose up -d
+```
+
+**5. Toestemming en rol in de testtenant**
+
+- Toestemming: maak in de webapp de klant aan (tenantdomein `<naam>.onmicrosoft.com`, SharePoint-beheer-URL
+  `https://<naam>-admin.sharepoint.com`) en open op de klantpagina de toestemmingslink. Log in als Global
+  Administrator en accepteer; je komt terug op `http://localhost:8001/consent/callback`.
+  Of in Entra: *App-registraties > CIS Audit > API-machtigingen > Beheerderstoestemming verlenen*
+  (de webapp toont de toestemming dan niet als gegeven, maar dat blokkeert niets).
+- Rol: Entra > *Rollen en beheerders > Global Reader > Toewijzingen toevoegen* > kies *CIS Audit*
+  (bij PIM: *Actief*).
+
+**6. Eerste run**: op de klantpagina eerst *Toegang controleren* (pre-flight). Staat alles op OK,
+dan *Audit starten*. De voortgang en het logboek zie je op de taakpagina.
+
+### Vanaf je eigen computer (VM zonder browser)
+
+Draait de webapp in een VM en wil je de browser op je eigen computer gebruiken, maak dan een
+SSH-tunnel en open daarna <http://localhost:8001> op je eigen computer:
+
+```bash
+ssh -N -L 8001:localhost:8001 <gebruiker>@<ip-van-de-vm>
+```
+
+Zo ziet Microsoft `localhost` en werken de toestemmingslink en het inloggen met Microsoft zonder HTTPS.
+Is poort 8001 op je eigen computer bezet, kies dan `-L 8002:localhost:8001`, en zet zowel
+`CIS_LOCAL_BASE_URL=http://localhost:8002` als `-BaseUrl http://localhost:8002` bij stap 3.
 
 ## Stoppen en opruimen
 

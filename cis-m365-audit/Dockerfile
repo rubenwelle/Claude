@@ -1,7 +1,8 @@
 # Eén image voor webapp en worker: Python + PowerShell 7 met de Microsoft 365-modules.
 FROM python:3.12-slim-bookworm
 
-ARG PS_MODULES="Microsoft.Graph.Authentication ExchangeOnlineManagement MicrosoftTeams PnP.PowerShell"
+# Microsoft.Graph.Applications alleen voor setup/New-CisAuditMultiTenantApp.ps1 (app-registratie maken)
+ARG PS_MODULES="Microsoft.Graph.Authentication Microsoft.Graph.Applications ExchangeOnlineManagement MicrosoftTeams PnP.PowerShell"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends wget ca-certificates libicu72 \
  && wget -q https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb \
