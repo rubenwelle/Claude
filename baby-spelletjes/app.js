@@ -275,7 +275,7 @@ spellen.typen = (() => {
 
   // Zo spreek je de letters uit in het Nederlandse alfabet
   const LETTERNAMEN = {
-    A: 'aa', B: 'bee', C: 'cee', D: 'dee', E: 'ee', F: 'ef', G: 'gee',
+    A: 'aa', B: 'bee', C: 'cee', D: 'dee', E: 'ee', F: 'ef', G: 'gé',
     H: 'haa', I: 'ie', J: 'jee', K: 'kaa', L: 'el', M: 'em', N: 'en',
     O: 'oo', P: 'pee', Q: 'kuu', R: 'er', S: 'es', T: 'tee', U: 'uu',
     V: 'vee', W: 'wee', X: 'iks', Y: 'ij', Z: 'zet',
