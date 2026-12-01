@@ -53,34 +53,41 @@ const Geluid = (() => {
     osc.stop(nu + 1); osc2.stop(nu + 1);
   }
 
-  // "Plop" voor een knappende ballon: kort ruisje met dalende toon
+  // Knal voor een ballon: een harde "pop" (ruisstoot) met een holle "plop" erachter
   function plop() {
     const c = start();
     if (!c) return;
     const nu = c.currentTime;
-    const lengte = Math.floor(c.sampleRate * 0.12);
+
+    const uit = c.createDynamicsCompressor();
+    uit.connect(c.destination);
+
+    // 1. Pop: heel korte, felle ruisstoot
+    const lengte = Math.floor(c.sampleRate * 0.06);
     const buffer = c.createBuffer(1, lengte, c.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < lengte; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / lengte, 3);
+    for (let i = 0; i < lengte; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / lengte, 4);
     const ruis = c.createBufferSource();
     ruis.buffer = buffer;
-    const filter = c.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1800, nu);
-    filter.frequency.exponentialRampToValueAtTime(400, nu + 0.12);
-    const volume = c.createGain();
-    volume.gain.value = 0.9;
-    ruis.connect(filter).connect(volume).connect(c.destination);
+    const hoog = c.createBiquadFilter();
+    hoog.type = 'highpass';
+    hoog.frequency.value = 900;
+    const ruisVol = c.createGain();
+    ruisVol.gain.value = 1.4;
+    ruis.connect(hoog).connect(ruisVol).connect(uit);
     ruis.start(nu);
 
+    // 2. Plop: snel dalende toon, zoals een kurk
     const osc = c.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(900, nu);
+    osc.frequency.exponentialRampToValueAtTime(150, nu + 0.09);
     const g = c.createGain();
-    osc.frequency.setValueAtTime(700, nu);
-    osc.frequency.exponentialRampToValueAtTime(120, nu + 0.15);
-    g.gain.setValueAtTime(0.3, nu);
-    g.gain.exponentialRampToValueAtTime(0.0001, nu + 0.18);
-    osc.connect(g).connect(c.destination);
-    osc.start(nu); osc.stop(nu + 0.2);
+    g.gain.setValueAtTime(0.0001, nu);
+    g.gain.exponentialRampToValueAtTime(0.9, nu + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, nu + 0.14);
+    osc.connect(g).connect(uit);
+    osc.start(nu); osc.stop(nu + 0.16);
   }
 
   // Een Nederlandse stem van het apparaat zelf (spraaksynthese)
@@ -266,16 +273,14 @@ spellen.typen = (() => {
   const spoorEl = document.getElementById('typ-spoor');
   const invoer = document.getElementById('typ-invoer');
 
-  const WOORDEN = {
-    A: ['🐵', 'aap'], B: ['🐻', 'beer'], C: ['🍋', 'citroen'], D: ['🐬', 'dolfijn'],
-    E: ['🦆', 'eend'], F: ['🚲', 'fiets'], G: ['🦒', 'giraf'], H: ['🐶', 'hond'],
-    I: ['🍦', 'ijsje'], J: ['🧥', 'jas'], K: ['🐱', 'kat'], L: ['🦁', 'leeuw'],
-    M: ['🌙', 'maan'], N: ['👃', 'neus'], O: ['🐘', 'olifant'], P: ['🐴', 'paard'],
-    Q: ['', ''], R: ['🚀', 'raket'], S: ['🐌', 'slak'], T: ['🚂', 'trein'],
-    U: ['🦉', 'uil'], V: ['🐟', 'vis'], W: ['🐳', 'walvis'], X: ['', ''],
-    Y: ['', ''], Z: ['☀️', 'zon'],
+  // Zo spreek je de letters uit in het Nederlandse alfabet
+  const LETTERNAMEN = {
+    A: 'aa', B: 'bee', C: 'cee', D: 'dee', E: 'ee', F: 'ef', G: 'gee',
+    H: 'haa', I: 'ie', J: 'jee', K: 'kaa', L: 'el', M: 'em', N: 'en',
+    O: 'oo', P: 'pee', Q: 'kuu', R: 'er', S: 'es', T: 'tee', U: 'uu',
+    V: 'vee', W: 'wee', X: 'iks', Y: 'ij', Z: 'zet',
   };
-  const ALFABET = Object.keys(WOORDEN);
+  const ALFABET = Object.keys(LETTERNAMEN);
   const CIJFERS = ['nul', 'een', 'twee', 'drie', 'vier', 'vijf', 'zes', 'zeven', 'acht', 'negen'];
   let toonIndex = 0;
 
@@ -290,10 +295,9 @@ spellen.typen = (() => {
     void letterEl.offsetWidth; // animatie opnieuw starten
     letterEl.classList.add('hop');
 
-    const woord = WOORDEN[letter];
-    if (woord && woord[1]) {
-      woordEl.textContent = `${woord[0]} ${woord[1]}`;
-      Geluid.spreek(`${letter.toLowerCase()}, van ${woord[1]}`) || Geluid.noot(toonIndex++);
+    if (LETTERNAMEN[letter]) {
+      woordEl.textContent = '';
+      Geluid.spreek(LETTERNAMEN[letter]) || Geluid.noot(toonIndex++);
     } else if (/[0-9]/.test(letter)) {
       woordEl.textContent = '⭐'.repeat(Math.max(1, Number(letter)));
       Geluid.spreek(CIJFERS[Number(letter)]) || Geluid.noot(toonIndex++);
@@ -327,7 +331,7 @@ spellen.typen = (() => {
   veld.addEventListener('click', e => {
     if (e.target.closest('#terug')) return;
     invoer.focus();
-    if (!veld.classList.contains('toetsenbord-open')) toon(kies(ALFABET.filter(l => WOORDEN[l][1])));
+    if (!veld.classList.contains('toetsenbord-open')) toon(kies(ALFABET));
   });
 
   // Ruimte boven het toetsenbord bijhouden, zodat de letter zichtbaar blijft
@@ -346,7 +350,7 @@ spellen.typen = (() => {
   return {
     start() {
       spoorEl.textContent = '';
-      woordEl.textContent = '🐵 aap';
+      woordEl.textContent = '';
       letterEl.textContent = 'A';
       pasAan();
       // Op een computer meteen klaar om te typen; op een telefoon pas na een tik
@@ -384,8 +388,7 @@ spellen.dieren = (() => {
     void knop.offsetWidth;
     knop.classList.add('wiebel');
     tekstEl.textContent = `${d.geluid}!`;
-    const zin = `${d.lidwoord === 'het' ? 'Het' : 'De'} ${d.naam} zegt: ${d.geluid}!`;
-    Geluid.spreek(zin) || Geluid.noot(Number(knop.dataset.i) * 2);
+    Geluid.spreek(`${d.geluid}!`) || Geluid.noot(Number(knop.dataset.i) * 2);
     if (navigator.vibrate) navigator.vibrate(20);
   });
 
@@ -463,13 +466,15 @@ spellen.ballonnen = (() => {
   function stap(tijd) {
     const dt = laatste ? Math.min(0.05, (tijd - laatste) / 1000) : 0;
     laatste = tijd;
-    volgendeOver -= dt;
+    // Hoe minder ballonnen, hoe sneller ze opstijgen (tot ruim 3x zo snel)
+    const tempo = 1 + (MAX - ballonnen.length) * 0.4;
+    volgendeOver -= dt * tempo;
     if (volgendeOver <= 0 && ballonnen.length < MAX) {
       nieuweBallon();
       volgendeOver = 0.8 + Math.random() * 0.9;
     }
     for (const b of ballonnen) {
-      b.y -= b.snelheid * dt;
+      b.y -= b.snelheid * tempo * dt;
       b.fase += dt * 1.5;
       const zwaai = Math.sin(b.fase) * 14;
       b.el.style.transform = `translate(${b.x + zwaai}px, ${b.y}px) rotate(${zwaai / 3}deg)`;
