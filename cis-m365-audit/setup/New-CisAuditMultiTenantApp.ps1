@@ -21,15 +21,21 @@
     ./setup/New-CisAuditMultiTenantApp.ps1 -BaseUrl https://audit.voorbeeld.nl -CertificatePath ./deploy/secrets/cis-audit.cer
 .EXAMPLE
     ./setup/New-CisAuditMultiTenantApp.ps1 -BaseUrl https://audit.voorbeeld.nl -CertificatePath ./cis-audit.cer -CreateSsoApp
+.EXAMPLE
+    # Lokaal testen (docs/webapp-lokaal-testen.md), vanuit de container:
+    ./setup/New-CisAuditMultiTenantApp.ps1 -BaseUrl http://localhost:8001 -CertificatePath /certs/cis-audit.cer -UseDeviceCode
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidatePattern('^https://')] [string] $BaseUrl,
+    # https, of http://localhost voor lokaal testen (Microsoft staat http alleen toe voor localhost)
+    [Parameter(Mandatory)] [ValidatePattern('^(https://|http://localhost(:\d+)?/?$)')] [string] $BaseUrl,
     [Parameter(Mandatory)] [string] $CertificatePath,
     [string] $AppName = 'CIS Audit',
     [switch] $SkipSharePoint,
     [switch] $CreateSsoApp,
-    [string] $SsoAppName = 'CIS Audit webapp (inloggen)'
+    [string] $SsoAppName = 'CIS Audit webapp (inloggen)',
+    # Inloggen met een code op https://microsoft.com/devicelogin (bijv. in een container zonder browser)
+    [switch] $UseDeviceCode
 )
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.Graph.Authentication, Microsoft.Graph.Applications
@@ -38,7 +44,7 @@ $BaseUrl = $BaseUrl.TrimEnd('/')
 $perms = Get-CisRequiredPermissions
 $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path $CertificatePath).Path)
 
-Connect-MgGraph -NoWelcome -Scopes 'Application.ReadWrite.All'
+Connect-MgGraph -NoWelcome -Scopes 'Application.ReadWrite.All' -UseDeviceCode:$UseDeviceCode
 $ctx = Get-MgContext
 Write-Host "Verbonden met jullie tenant $($ctx.TenantId) als $($ctx.Account)"
 
