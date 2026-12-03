@@ -67,7 +67,7 @@
       {% if i.advice %}<p><span class="label">Advies</span> {{ i.advice }}</p>{% endif %}
       {% if i.manualInstructions and i.status in ('MANUAL', 'ERROR') %}<p><span class="label">Handmatig controleren</span> {{ i.manualInstructions }}</p>{% endif %}
       {% if i.evidenceImage %}<details><summary>Screenshot</summary><a href="/audits/{{ a.id }}/files/{{ i.evidenceImage }}" target="_blank"><img class="evidence-shot" loading="lazy" src="/audits/{{ a.id }}/files/{{ i.evidenceImage }}" alt="Terminalweergave van het bewijs voor {{ i.id }}"></a></details>{% endif %}
-      <p class="muted small">Bewijs: <a href="/audits/{{ a.id }}/files/{{ i.evidenceFile }}">{{ i.evidenceFile }}</a> · SHA-256 {{ i.evidenceSha256[:16] }}…
+      <p class="muted small">{% if i.evidenceFile %}Bewijs: <a href="/audits/{{ a.id }}/files/{{ i.evidenceFile }}">{{ i.evidenceFile }}</a> · SHA-256 {{ i.evidenceSha256[:16] }}…{% else %}Geen opgehaalde gegevens, dus geen bewijsbestand{% endif %}
         {% for d in i.datasets %} · <a href="/audits/{{ a.id }}/files/{{ d.file }}">{{ d.name }}</a>{% endfor %}</p>
       {% if a.final_report_at %}
         {% if i.verdict %}<p><span class="label">Oordeel</span> {{ i.verdict }} · risico {{ i.finalRisk }} · {{ i.reviewer }}{% if i.auditorComment %}<br>{{ i.auditorComment }}{% endif %}</p>{% endif %}

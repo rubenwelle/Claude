@@ -69,9 +69,10 @@ def summarize(findings: list[dict], sections: dict[str, str]) -> dict:
             "failByRisk": {k: risk.get(k, 0) for k in ("Hoog", "Midden", "Laag")}}
 
 
-def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str] | None = None,
-                 screenshots: bool = True) -> dict:
-    """screenshots=True maakt naast evidence/<id>.json ook evidence/<id>.png (terminalweergave)."""
+def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str] | None = None) -> dict:
+    """Bewijs alleen waar echt gegevens zijn opgehaald: dan altijd evidence/<id>.json mét evidence/<id>.png
+    (terminalweergave). Controls zonder opgehaalde gegevens (puur handmatig, dataset niet opgehaald)
+    krijgen geen bewijsbestanden."""
     run_dir = Path(run_dir)
     catalog = catalog or load_catalog()
     run_info = load_json(run_dir / "run.json", {})
@@ -99,13 +100,15 @@ def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str
             "evidence": result.evidence,
             "sourceDatasets": datasets,
         }
-        ev_rel = f"evidence/{control.id}.json"
-        ev_hash = write_json(run_dir / ev_rel, evidence_doc)
-        img_rel = img_hash = None
+        ev_path = run_dir / "evidence" / f"{control.id}.json"
         png = run_dir / "evidence" / f"{control.id}.png"
-        if png.exists():
-            png.unlink()  # nooit een verouderde afbeelding laten staan
-        if screenshots and result.status != MANUAL:
+        for stale in (ev_path, png):
+            if stale.exists():
+                stale.unlink()  # nooit verouderd bewijs laten staan
+        ev_rel = ev_hash = img_rel = img_hash = None
+        if datasets:  # er is daadwerkelijk een respons opgehaald en gebruikt
+            ev_rel = f"evidence/{control.id}.json"
+            ev_hash = write_json(ev_path, evidence_doc)
             render_evidence_png(evidence_doc, ev_rel, ev_hash, png)
             img_rel, img_hash = f"evidence/{control.id}.png", sha256_file(png)
         findings.append({

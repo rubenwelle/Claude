@@ -81,6 +81,8 @@ def test_expected_statuses(run):
 def test_evidence_files_and_hashes(run):
     doc = json.loads((run / "results" / "findings.json").read_text())
     for f in doc["findings"]:
+        if not f["evidenceFile"]:
+            continue
         ev = json.loads((run / f["evidenceFile"]).read_text())
         assert ev["control"]["id"] == f["id"]
         assert ev["tenant"]["tenantDomain"] == "contoso.onmicrosoft.com"
@@ -166,12 +168,18 @@ def test_evidence_screenshots(run):
 
     doc = json.loads((run / "results" / "findings.json").read_text())
     for f in doc["findings"]:
-        if f["status"] == "MANUAL":
-            assert f["evidenceImage"] is None
-            assert not (run / "evidence" / f"{f['id']}.png").exists()
+        json_path, png_path = run / "evidence" / f"{f['id']}.json", run / "evidence" / f"{f['id']}.png"
+        if f["datasets"]:
+            # opgehaalde gegevens: altijd JSON én PNG, ook bij Handmatig
+            assert f["evidenceFile"] and json_path.exists() and sha256_file(json_path) == f["evidenceSha256"]
+            assert f["evidenceImage"] and png_path.exists() and sha256_file(png_path) == f["evidenceImageSha256"]
         else:
-            png = run / f["evidenceImage"]
-            assert png.exists() and sha256_file(png) == f["evidenceImageSha256"]
+            # geen respons: geen bewijsbestanden
+            assert f["evidenceFile"] is None and f["evidenceImage"] is None
+            assert not json_path.exists() and not png_path.exists()
+    by_id = {f["id"]: f for f in doc["findings"]}
+    assert by_id["8.1.1"]["status"] == "MANUAL" and by_id["8.1.1"]["evidenceImage"]  # data opgehaald
+    assert by_id["1.1.2"]["evidenceFile"] is None  # puur handmatig
     f = next(x for x in doc["findings"] if x["id"] == "6.2.1")
     with Image.open(run / f["evidenceImage"]) as img:
         assert img.format == "PNG" and img.width > 800
@@ -197,12 +205,18 @@ def test_report_contains_screenshots(run):
     assert "../evidence/6.2.1.png" in links
 
 
-def test_no_screenshots_option(tmp_path):
+def test_stale_evidence_removed(tmp_path):
+    """Bewijs van een eerdere evaluatie verdwijnt als er voor die control geen gegevens meer zijn."""
     d = tmp_path / "run"
     shutil.copytree(FIXTURE, d)
-    doc = evaluate_run(d, screenshots=False)
-    assert all(f["evidenceImage"] is None for f in doc["findings"])
-    assert not list((d / "evidence").glob("*.png"))
+    evaluate_run(d)
+    assert (d / "evidence" / "7.2.1.json").exists() and (d / "evidence" / "7.2.1.png").exists()
+    (d / "raw" / "graph.sharepointSettings.json").unlink()
+    (d / "raw" / "spo.tenant.json").unlink()
+    doc = evaluate_run(d)
+    f = next(x for x in doc["findings"] if x["id"] == "7.2.1")
+    assert f["evidenceFile"] is None
+    assert not (d / "evidence" / "7.2.1.json").exists() and not (d / "evidence" / "7.2.1.png").exists()
 
 
 def test_skipped_dataset_is_manual_not_error(tmp_path):
@@ -217,7 +231,7 @@ def test_skipped_dataset_is_manual_not_error(tmp_path):
         {"dataset": "graph.accessReviews", "success": False, "error": "Forbidden"},
     ]
     (d / "collection-log.json").write_text(json.dumps(log), encoding="utf-8")
-    doc = evaluate_run(d, screenshots=False)
+    doc = evaluate_run(d)
     by_id = {f["id"]: f for f in doc["findings"]}
     assert by_id["7.2.1"]["status"] == "MANUAL" and "scope niet gevraagd" in by_id["7.2.1"]["summary"]
     assert by_id["5.3.2"]["status"] == "ERROR"
