@@ -46,6 +46,8 @@ anderen bij kunnen; zie stap 7.
 
 ## 3. De app-registratie in jullie eigen tenant (eenmalig)
 
+Vanaf Windows: zie [app-registratie-windows.md](app-registratie-windows.md). Anders:
+
 Op een computer met PowerShell 7 en de module `Microsoft.Graph.Applications`, met
 `cis-audit.cer` van de VM:
 

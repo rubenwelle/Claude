@@ -45,6 +45,7 @@ python -m webapp worker                          # in een tweede terminal, voor 
 | `setup/Remove-CisAuditApp.ps1` | Trekt de toegang na de audit weer in |
 | `webapp/` | Webapp (FastAPI) en worker; `deploy/` bevat Docker Compose, Caddy en installatiescripts |
 | `setup/New-CisAuditMultiTenantApp.ps1` | Maakt de ene app-registratie voor de webapp (en optioneel de SSO-app) in jullie eigen tenant |
+| `setup/Install-CisAuditApp-Windows.ps1` | Zelfde multi-tenant app, vanaf Windows (PS 5.1/7): installeert modules, kan zelf een certificaat maken, schrijft consent-link en klantinstructie ([docs](docs/app-registratie-windows.md)) |
 | `catalog/parameters.yaml` | Instelbare normen en drempels (bijlagetypen, levensduur, Fabric-instellingen) |
 | `collector/Invoke-CisCollection.ps1` | Haalt de configuratie op en schrijft `raw/<dataset>.json` per onderdeel |
 | `Start-CisAudit.ps1` | Alles in één keer: ophalen, toetsen, beoordelingsbestand klaarzetten |
