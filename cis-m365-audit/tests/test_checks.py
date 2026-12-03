@@ -273,3 +273,48 @@ def test_weak_methods_only_sms_and_voice(tmp_path, sms, voice, email, status):
     pol = {"authenticationMethodConfigurations": [{"id": "Sms", "state": sms}, {"id": "Voice", "state": voice},
                                                   {"id": "Email", "state": email}]}
     assert REGISTRY["5.2.3.5"](make_raw(tmp_path, graph__authenticationMethodsPolicy=pol)).status == status
+
+
+CIS15 = ["62e90394-69f5-4237-9190-012177145e10", "e8611ab8-c189-46e8-94e1-60213ab1f814", "7be44c8a-adaf-4e2a-84d6-ab2649e08a13",
+         "194ae4cb-b126-40b2-bd5b-6091b380977d", "b1be1c3e-b65d-4f19-8427-f6fa0d97feb9", "29232cdf-9323-42fd-ade2-1d097af3e4de",
+         "f28a1f50-f6e7-4571-818b-6a12f2af6b6c", "fe930be7-5e62-47db-91af-98c3a49a38b1", "729827e3-9c14-49f7-bb1b-9608f156bbb8",
+         "c4e39bd9-1100-46d3-8c65-fb160da0071f", "9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3", "158c047a-c907-4556-b7ef-446551a6b5f7",
+         "b0f54661-2d74-4c50-afa3-1ec803f12efe", "f2ef992c-3afb-46b9-b7cf-a126ee74c451", "966707d0-3269-4727-9be2-8c3a10f19b9d"]
+
+
+@pytest.mark.parametrize("roles,status", [(CIS15, "PASS"), (CIS15[:13], "FAIL")])  # zonder Global Reader / Password Admin
+def test_admin_mfa_needs_all_15_cis_roles(tmp_path, roles, status):
+    p = ca(conditions={"users": {"includeRoles": roles}, "applications": {"includeApplications": ["All"]}, "clientAppTypes": ["all"]})
+    assert REGISTRY["5.2.2.1"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == status
+
+
+@pytest.mark.parametrize("freq,status", [({"isEnabled": True, "frequencyInterval": "everyTime"}, "PASS"), (None, "FAIL")])
+def test_user_risk_requires_every_time(tmp_path, freq, status):
+    p = ca(conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]}, "userRiskLevels": ["high"]},
+           grantControls={"operator": "AND", "builtInControls": ["mfa", "passwordChange"]},
+           sessionControls={"signInFrequency": freq} if freq else {})
+    assert REGISTRY["5.2.2.6"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == status
+
+
+@pytest.mark.parametrize("ext,intl,day,action,status", [
+    (500, 1000, 1000, "BlockUser", "PASS"), (100, 500, 500, "BlockUser", "PASS"),
+    (0, 0, 0, "BlockUser", "FAIL"), (1000, 1000, 1000, "BlockUser", "FAIL"), (500, 1000, 1000, "BlockUserForToday", "FAIL")])
+def test_outbound_limits_cis_values(tmp_path, ext, intl, day, action, status):
+    pol = {"Identity": "Default", "IsDefault": True, "RecipientLimitExternalPerHour": ext, "RecipientLimitInternalPerHour": intl,
+           "RecipientLimitPerDay": day, "ActionWhenThresholdReached": action}
+    assert REGISTRY["2.1.15"](make_raw(tmp_path, exo__hostedOutboundSpamFilterPolicies=[pol])).status == status
+
+
+@pytest.mark.parametrize("enabled,status", [(False, "PASS"), (True, "FAIL")])
+def test_calendar_sharing_default_policy(tmp_path, enabled, status):
+    pols = [{"Identity": "Default Sharing Policy", "Default": True, "Enabled": enabled, "Domains": ["partner.nl:CalendarSharingFreeBusySimple"]}]
+    assert REGISTRY["1.3.3"](make_raw(tmp_path, exo__sharingPolicies=pols)).status == status
+
+
+def test_admin_scope_ignores_reader_roles(tmp_path):
+    roles = [{"roleDisplayName": "Message Center Reader", "roleTemplateId": "x", "members": [{"userPrincipalName": "a@x.nl", "onPremisesSyncEnabled": True}]}]
+    assert REGISTRY["1.1.1"](make_raw(tmp_path, graph__privilegedRoleMembers=roles)).status == "PASS"
+
+
+def test_device_quota_20_passes(tmp_path):
+    assert REGISTRY["5.1.4.2"](make_raw(tmp_path, graph__deviceRegistrationPolicy={"userDeviceQuota": 20})).status == "PASS"

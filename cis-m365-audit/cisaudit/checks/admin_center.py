@@ -8,9 +8,36 @@ from . import check
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
 
 
+# Bekende licenties (voor oude runs waarin graph.subscribedSkus leeg was)
+KNOWN_SKUS = {
+    "078d2b04-f1bd-4111-bbd4-b4b1b354cef4": "AAD_PREMIUM",
+    "84a661c4-e949-4bd2-a560-ed7766fcaf2b": "AAD_PREMIUM_P2",
+    "a403ebcc-fae0-4ca2-8c8c-7a907fd6c235": "POWER_BI_STANDARD",
+    "f30db892-07e9-47e9-837c-80727f46fd3d": "FLOW_FREE",
+    "05e9a617-0261-4cee-bb44-138d3ef5d965": "SPE_E3",
+    "06ebc4ee-1bb5-47dd-8120-11324bc54e06": "SPE_E5",
+    "6fd2c87f-b296-42f0-b197-1e91e994b900": "ENTERPRISEPACK",
+    "c7df2760-2c81-4ef7-b578-5b5392b571df": "ENTERPRISEPREMIUM",
+    "f245ecc8-75af-4f8e-b61f-27d8114de5f3": "O365_BUSINESS_PREMIUM",
+    "cbdc14ab-d96c-4c30-b9f4-6ada7cdc1d46": "SPB",
+    "3b555118-da6a-4418-894f-7df1e2096870": "O365_BUSINESS_ESSENTIALS",
+    "4b9405b0-7788-4568-add1-99614e613b69": "EXCHANGESTANDARD",
+    "18181a46-0d4e-45cd-891e-60aabd171b4e": "STANDARDPACK",
+    "4b585984-651b-448a-9e53-3b10f069cf7f": "DESKLESSPACK",
+}
+
+
+def _is_admin_role(role):
+    """CIS-audit 1.1.1/1.1.4: rollen met 'Administrator' in de naam, plus Global Reader."""
+    name = role.get("roleDisplayName") or ""
+    return "administrator" in name.lower() or name == "Global Reader"
+
+
 def _role_members(raw, template_id=None):
     for role in raw.list("graph.privilegedRoleMembers"):
         if template_id and role.get("roleTemplateId") != template_id:
+            continue
+        if not template_id and not _is_admin_role(role):
             continue
         for m in role.get("members") or []:
             yield role, m
@@ -90,7 +117,7 @@ def customer_lockbox(raw):
 
 @check("1.1.4")
 def admin_license_footprint(raw):
-    skus = {s.get("skuId"): s.get("skuPartNumber") for s in raw.list("graph.subscribedSkus")}
+    skus = {**KNOWN_SKUS, **{s.get("skuId"): s.get("skuPartNumber") for s in raw.list("graph.subscribedSkus") if s.get("skuId")}}
     rows = []
     seen = set()
     for role, m in _role_members(raw):
@@ -188,15 +215,18 @@ def _idle_from_sharepoint(raw, expected):
 
 @check("1.3.3")
 def calendar_external_sharing(raw):
+    # CIS: 'Default Sharing Policy' moet uit staan (Org settings > Calendar: niet extern delen)
     pols = [{"Identity": p.get("Identity"), "Enabled": p.get("Enabled"), "Default": p.get("Default"),
              "Domains": p.get("Domains") or []} for p in raw.list("exo.sharingPolicies")]
-    bad = [p for p in pols if p["Enabled"] and any(str(d).split(":")[0] in ("*", "Anonymous") for d in p["Domains"])]
-    expected = "Geen ingeschakeld deelbeleid dat agenda's met alle domeinen of anoniem deelt"
-    if bad:
-        return failed(f"Agenda's kunnen extern gedeeld worden via {len(bad)} deelbeleid(sregel)s", expected=expected,
-                      actual=bad, evidence={"policies": pols})
-    return passed("Extern delen van agenda's is niet beschikbaar", expected=expected, actual=pols, evidence={"policies": pols})
-
+    default = next((p for p in pols if p["Identity"] == "Default Sharing Policy"), None) or \
+        next((p for p in pols if p["Default"]), None)
+    expected = "'Default Sharing Policy': Enabled = False"
+    if default is None:
+        return failed("'Default Sharing Policy' niet gevonden", expected=expected, actual=pols, evidence={"policies": pols})
+    if default["Enabled"] is False:
+        return passed("Extern delen van agenda's staat uit", expected=expected, actual=default, evidence={"policies": pols})
+    return failed("Agenda's kunnen extern gedeeld worden (Default Sharing Policy staat aan)", expected=expected,
+                  actual=default, evidence={"policies": pols})
 
 @check("1.3.4")
 def user_owned_apps(raw):

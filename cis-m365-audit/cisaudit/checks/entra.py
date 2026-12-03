@@ -21,6 +21,19 @@ ADMIN_ROLES = {
     "b0f54661-2d74-4c50-afa3-1ec803f12efe": "Billing Administrator",
 }
 
+# De 15 rollen die CIS (5.2.2.1, 5.2.2.4, 5.2.2.5) minimaal in het beheerdersbeleid verwacht
+CIS_ADMIN_ROLES = {
+    **ADMIN_ROLES,
+    "f2ef992c-3afb-46b9-b7cf-a126ee74c451": "Global Reader",
+    "966707d0-3269-4727-9be2-8c3a10f19b9d": "Password Administrator",
+}
+
+
+def covered_admin_roles(p):
+    """Welke CIS-beheerrollen een CA-beleid dekt (alle gebruikers = alle rollen)."""
+    roles = set(CIS_ADMIN_ROLES) if _all_users(p) else set(_cond(p, "users", "includeRoles"))
+    return (roles - set(_cond(p, "users", "excludeRoles"))) & set(CIS_ADMIN_ROLES)
+
 
 # ------------------------------------------------------------- helpers Conditional Access
 def _enabled(p):
@@ -91,14 +104,11 @@ def mfa_admin_roles(raw):
     covered = set()
     used = []
     for p in pols:
-        roles = set(_cond(p, "users", "includeRoles"))
-        if _all_users(p):
-            roles = set(ADMIN_ROLES)
-        roles -= set(_cond(p, "users", "excludeRoles"))
-        if roles & set(ADMIN_ROLES):
+        roles = covered_admin_roles(p)
+        if roles:
             covered |= roles
             used.append(_summary(p))
-    missing = sorted(ADMIN_ROLES[r] for r in set(ADMIN_ROLES) - covered)
+    missing = sorted(CIS_ADMIN_ROLES[r] for r in set(CIS_ADMIN_ROLES) - covered)
     expected = "Ingeschakeld CA-beleid met MFA voor alle cloud-apps dat alle bevoorrechte rollen dekt"
     ev = {"matchingPolicies": used, "uncoveredRoles": missing}
     if missing:

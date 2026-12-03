@@ -41,14 +41,20 @@ def exo_modern_auth(raw):
     return failed("Moderne authenticatie staat uit", expected="OAuth2ClientProfileEnabled = True", actual=val, evidence=ev)
 
 
+def _owa_default(raw):
+    pols = raw.list("exo.owaMailboxPolicies")
+    return [p for p in pols if p.get("IsDefault") or p.get("Identity") == "OwaMailboxPolicy-Default"] or pols
+
+
 @check("6.5.3")
 def owa_storage_providers(raw):
+    # CIS toetst het standaard OWA-beleid (OwaMailboxPolicy-Default)
     pols = [{"Identity": p.get("Identity"), "AdditionalStorageProvidersAvailable": p.get("AdditionalStorageProvidersAvailable")}
-            for p in raw.list("exo.owaMailboxPolicies")]
+            for p in _owa_default(raw)]
     bad = [p for p in pols if p["AdditionalStorageProvidersAvailable"] is not False]
-    expected = "AdditionalStorageProvidersAvailable = False in alle OWA-beleidsregels"
+    expected = "AdditionalStorageProvidersAvailable = False in OwaMailboxPolicy-Default"
     if bad:
-        return failed(f"Externe opslag toegestaan in {len(bad)} OWA-beleid(sregel)s", expected=expected, actual=bad,
+        return failed(f"Externe opslag toegestaan in het standaard OWA-beleid", expected=expected, actual=bad,
                       evidence={"policies": pols})
     return passed("Externe opslagproviders zijn uitgeschakeld", expected=expected, actual=pols, evidence={"policies": pols})
 
@@ -56,11 +62,11 @@ def owa_storage_providers(raw):
 @check("6.3.2")
 def owa_personal_accounts(raw):
     fields = ("PersonalAccountsEnabled", "PersonalAccountCalendarsEnabled")
-    pols = [{"Identity": p.get("Identity"), **{f: p.get(f) for f in fields}} for p in raw.list("exo.owaMailboxPolicies")]
+    pols = [{"Identity": p.get("Identity"), **{f: p.get(f) for f in fields}} for p in _owa_default(raw)]
     bad = [p for p in pols if any(p[f] is not False for f in fields)]
-    expected = "PersonalAccountsEnabled = False en PersonalAccountCalendarsEnabled = False in alle OWA-beleidsregels"
+    expected = "PersonalAccountsEnabled = False en PersonalAccountCalendarsEnabled = False in OwaMailboxPolicy-Default"
     if bad:
-        return failed(f"Persoonlijke accounts/agenda's toegestaan in {len(bad)} OWA-beleid(sregel)s", expected=expected,
+        return failed(f"Persoonlijke accounts/agenda's toegestaan in het standaard OWA-beleid", expected=expected,
                       actual=bad, evidence={"policies": pols})
     return passed("Persoonlijke accounts en agenda's zijn uitgeschakeld", expected=expected, actual=pols,
                   evidence={"policies": pols})

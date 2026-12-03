@@ -7,6 +7,12 @@ OUT = Path(__file__).parent / "fixtures" / "sample-run"
 T = "2026-11-23T09:00:00+00:00"
 GA = "62e90394-69f5-4237-9190-012177145e10"
 EXA = "29232cdf-9323-42fd-ade2-1d097af3e4de"
+# De 15 beheerrollen uit CIS 5.2.2.1/5.2.2.4/5.2.2.5
+CIS15 = [GA, "e8611ab8-c189-46e8-94e1-60213ab1f814", "7be44c8a-adaf-4e2a-84d6-ab2649e08a13", "194ae4cb-b126-40b2-bd5b-6091b380977d",
+         "b1be1c3e-b65d-4f19-8427-f6fa0d97feb9", EXA, "f28a1f50-f6e7-4571-818b-6a12f2af6b6c", "fe930be7-5e62-47db-91af-98c3a49a38b1",
+         "729827e3-9c14-49f7-bb1b-9608f156bbb8", "c4e39bd9-1100-46d3-8c65-fb160da0071f", "9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3",
+         "158c047a-c907-4556-b7ef-446551a6b5f7", "b0f54661-2d74-4c50-afa3-1ec803f12efe", "f2ef992c-3afb-46b9-b7cf-a126ee74c451",
+         "966707d0-3269-4727-9be2-8c3a10f19b9d"]
 
 
 E5 = "06ebc4ee-1bb5-47dd-8120-11324bc54e06"
@@ -51,7 +57,7 @@ datasets = {
                         "clientAppTypes": ["all"]},
          "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}},
         {"id": "ca-4", "displayName": "CA004 Phishingbestendige MFA beheerders", "state": "enabled",
-         "conditions": {"users": {"includeRoles": [GA]}, "applications": {"includeApplications": ["All"]}},
+         "conditions": {"users": {"includeRoles": CIS15}, "applications": {"includeApplications": ["All"]}},
          "grantControls": {"operator": "OR", "builtInControls": [],
                            "authenticationStrength": {"id": "00000000-0000-0000-0000-000000000004"}},
          "sessionControls": {"signInFrequency": {"isEnabled": True, "type": "hours", "value": 4},
@@ -63,7 +69,8 @@ datasets = {
         {"id": "ca-6", "displayName": "CA006 Aanmeldrisico", "state": "enabled",
          "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
                         "signInRiskLevels": ["high", "medium"]},
-         "grantControls": {"operator": "OR", "builtInControls": ["mfa"]}},
+         "grantControls": {"operator": "OR", "builtInControls": ["mfa"]},
+         "sessionControls": {"signInFrequency": {"isEnabled": True, "frequencyInterval": "everyTime"}}},
         {"id": "ca-3", "displayName": "CA003 Blokkeer legacy auth", "state": "enabled",
          "conditions": {"users": {"includeUsers": ["All"], "excludeUsers": ["breakglass"]},
                         "applications": {"includeApplications": ["All"]},

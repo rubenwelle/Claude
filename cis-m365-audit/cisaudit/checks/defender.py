@@ -123,10 +123,12 @@ def malware_internal_notifications(raw):
 
 @check("2.1.4")
 def safe_attachments(raw):
-    rows = [{"Name": p.get("Name") or p.get("Identity"), "Enable": p.get("Enable"), "Action": p.get("Action")}
-            for p in raw.list("exo.safeAttachmentPolicies")]
-    good = [r["Name"] for r in rows if r["Enable"] and r["Action"] in ("Block", "DynamicDelivery")]
-    expected = "Ingeschakeld Safe Attachments-beleid met actie Block"
+    rows = [{"Name": p.get("Name") or p.get("Identity"), "Enable": p.get("Enable"), "Action": p.get("Action"),
+             "QuarantineTag": p.get("QuarantineTag", "niet opgehaald")} for p in raw.list("exo.safeAttachmentPolicies")]
+    # QuarantineTag ontbreekt in runs van vóór collector 0.4.1: dan niet op afkeuren
+    good = [r["Name"] for r in rows if r["Enable"] and r["Action"] == "Block"
+            and r["QuarantineTag"] in ("AdminOnlyAccessPolicy", "niet opgehaald")]
+    expected = "Ingeschakeld Safe Attachments-beleid met Action = Block en QuarantineTag = AdminOnlyAccessPolicy"
     if good:
         return passed(f"Safe Attachments ingeschakeld: {', '.join(good)}", expected=expected, actual=rows, evidence={"policies": rows})
     return failed("Geen ingeschakeld Safe Attachments-beleid", expected=expected, actual=rows, evidence={"policies": rows})
@@ -146,8 +148,9 @@ def outbound_spam_notify(raw):
              "NotifyOutboundSpam": p.get("NotifyOutboundSpam"), "NotifyOutboundSpamRecipients": p.get("NotifyOutboundSpamRecipients"),
              "BccSuspiciousOutboundAdditionalRecipients": p.get("BccSuspiciousOutboundAdditionalRecipients")}
             for p in _policies(raw, "exo.hostedOutboundSpamFilterPolicies", True)]
-    bad = [r for r in rows if not (r["BccSuspiciousOutboundMail"] and r["NotifyOutboundSpam"])]
-    expected = "BccSuspiciousOutboundMail = True en NotifyOutboundSpam = True (met ontvangers)"
+    bad = [r for r in rows if not (r["BccSuspiciousOutboundMail"] and r["BccSuspiciousOutboundAdditionalRecipients"]
+                                   and r["NotifyOutboundSpam"] and r["NotifyOutboundSpamRecipients"])]
+    expected = "Default-beleid: BccSuspiciousOutboundMail = True en NotifyOutboundSpam = True, beide met ontvangers"
     if bad or not rows:
         return failed("Beheerders worden niet (volledig) gewaarschuwd bij uitgaande spam", expected=expected, actual=rows,
                       evidence={"policies": rows})
@@ -209,11 +212,15 @@ def inbound_allowed_domains(raw):
 
 @check("2.1.15")
 def outbound_limits(raw):
-    keys = ["RecipientLimitExternalPerHour", "RecipientLimitInternalPerHour", "RecipientLimitPerDay", "ActionWhenThresholdReached"]
+    from ..params import param
+    limits = param("outbound_limits")
+    keys = list(limits) + ["ActionWhenThresholdReached"]
     rows = [{"Identity": p.get("Identity"), **{k: p.get(k) for k in keys}}
             for p in _policies(raw, "exo.hostedOutboundSpamFilterPolicies", True)]
-    bad = [r for r in rows if not all((r[k] or 0) > 0 for k in keys[:3]) or r["ActionWhenThresholdReached"] != "BlockUser"]
-    expected = "Eigen limieten (niet 0 = Microsoft-standaard) en ActionWhenThresholdReached = BlockUser; toets de waarden aan de CIS-PDF"
+    # 0 = geen eigen limiet (Microsoft-servicelimiet), dus niet strenger dan de CIS-waarde
+    bad = [r for r in rows if not all(0 < (r[k] or 0) <= mx for k, mx in limits.items())
+           or r["ActionWhenThresholdReached"] != "BlockUser"]
+    expected = ", ".join(f"{k} <= {v}" for k, v in limits.items()) + ", ActionWhenThresholdReached = BlockUser"
     if bad or not rows:
         return failed("Limieten voor uitgaande mail niet (volledig) ingesteld", expected=expected, actual=rows, evidence={"policies": rows})
     return passed("Limieten voor uitgaande mail zijn ingesteld", expected=expected, actual=rows, evidence={"policies": rows})

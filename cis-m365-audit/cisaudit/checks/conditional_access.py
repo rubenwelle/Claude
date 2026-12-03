@@ -1,7 +1,7 @@
 """Aanvullende Conditional Access-checks (sectie 5.2.2)."""
 from ..model import failed, passed
 from . import check
-from .entra import ADMIN_ROLES, _all_apps, _all_users, _blocks, _cond, _enabled, _requires_mfa, _summary
+from .entra import CIS_ADMIN_ROLES, covered_admin_roles, _all_apps, _all_users, _blocks, _cond, _enabled, _requires_mfa, _summary
 
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
 PHISHING_RESISTANT = "00000000-0000-0000-0000-000000000004"
@@ -15,9 +15,16 @@ def _grant(p):
     return (p.get("grantControls") or {}).get("builtInControls") or []
 
 
-def _targets_admins(p):
-    roles = set(_cond(p, "users", "includeRoles"))
-    return _all_users(p) or GLOBAL_ADMIN in roles
+def _admin_policies(pols, ok):
+    """Beleid(sregels) die samen alle CIS-beheerrollen dekken en aan ok(p) voldoen; anders []."""
+    m = [p for p in pols if ok(p) and covered_admin_roles(p)]
+    covered = set().union(*(covered_admin_roles(p) for p in m)) if m else set()
+    return m if covered >= set(CIS_ADMIN_ROLES) else []
+
+
+def _every_time(p):
+    f = (p.get("sessionControls") or {}).get("signInFrequency") or {}
+    return bool(f.get("isEnabled")) and f.get("frequencyInterval") == "everyTime"
 
 
 def _result(matches, ok_text, fail_text, expected, all_policies):
@@ -38,27 +45,28 @@ def admin_signin_frequency(raw):
         b = s.get("persistentBrowser") or {}
         hours = (f.get("value") or 0) * (24 if f.get("type") == "days" else 1)
         freq_ok = f.get("isEnabled") and (f.get("frequencyInterval") == "everyTime" or 0 < hours <= 4)
-        return _targets_admins(p) and _all_apps(p) and freq_ok and b.get("isEnabled") and b.get("mode") == "never"
-    return _result([p for p in pols if ok(p)], "Sessiebeperking voor beheerders", "Geen beleid met aanmeldingsfrequentie (max. 4 uur) en niet-persistente browsersessie voor beheerders",
-                   "CA-beleid voor beheerrollen: signInFrequency <= 4 uur en persistentBrowser = never", pols)
+        return _all_apps(p) and freq_ok and b.get("isEnabled") and b.get("mode") == "never"
+    return _result(_admin_policies(pols, ok), "Sessiebeperking voor beheerders", "Geen beleid met aanmeldingsfrequentie (max. 4 uur) en niet-persistente browsersessie voor alle 15 CIS-beheerrollen",
+                   "CA-beleid voor de 15 CIS-beheerrollen: signInFrequency <= 4 uur en persistentBrowser = never", pols)
 
 
 @check("5.2.2.5")
 def admin_phishing_resistant(raw):
     pols = _policies(raw)
-    m = [p for p in pols if _targets_admins(p) and _all_apps(p)
-         and ((p.get("grantControls") or {}).get("authenticationStrength") or {}).get("id") == PHISHING_RESISTANT]
-    return _result(m, "Phishingbestendige MFA voor beheerders", "Geen beleid dat phishingbestendige MFA afdwingt voor beheerders",
-                   "CA-beleid voor beheerrollen met authenticatiesterkte 'Phishing-resistant MFA'", pols)
+    m = _admin_policies(pols, lambda p: _all_apps(p) and
+                        ((p.get("grantControls") or {}).get("authenticationStrength") or {}).get("id") == PHISHING_RESISTANT)
+    return _result(m, "Phishingbestendige MFA voor beheerders", "Geen beleid dat phishingbestendige MFA afdwingt voor alle 15 CIS-beheerrollen",
+                   "CA-beleid voor de 15 CIS-beheerrollen met authenticatiesterkte 'Phishing-resistant MFA'", pols)
 
 
 @check("5.2.2.6")
 def user_risk_policy(raw):
     pols = _policies(raw)
     m = [p for p in pols if _all_users(p) and _all_apps(p) and "high" in ((p.get("conditions") or {}).get("userRiskLevels") or [])
-         and "passwordChange" in _grant(p) and "mfa" in _grant(p)]
-    return _result(m, "Beleid op gebruikersrisico", "Geen ingeschakeld beleid op gebruikersrisico 'hoog'",
-                   "CA-beleid voor alle gebruikers met userRiskLevels 'high' en wachtwoordwijziging + MFA", pols)
+         and "passwordChange" in _grant(p)
+         and ("mfa" in _grant(p) or (p.get("grantControls") or {}).get("authenticationStrength")) and _every_time(p)]
+    return _result(m, "Beleid op gebruikersrisico", "Geen ingeschakeld beleid op gebruikersrisico 'hoog' met MFA, wachtwoordwijziging en aanmeldfrequentie 'elke keer'",
+                   "CA-beleid voor alle gebruikers met userRiskLevels 'high': MFA + wachtwoordwijziging, signInFrequency = everyTime", pols)
 
 
 @check("5.2.2.7")
@@ -66,9 +74,9 @@ def signin_risk_policy(raw):
     pols = _policies(raw)
     m = [p for p in pols if _all_users(p) and _all_apps(p)
          and {"high", "medium"} <= set((p.get("conditions") or {}).get("signInRiskLevels") or [])
-         and (_requires_mfa(p) or _blocks(p))]
-    return _result(m, "Beleid op aanmeldrisico", "Geen ingeschakeld beleid op aanmeldrisico 'gemiddeld' en 'hoog'",
-                   "CA-beleid voor alle gebruikers met signInRiskLevels medium + high en MFA (of blokkeren)", pols)
+         and ((_requires_mfa(p) and _every_time(p)) or _blocks(p))]
+    return _result(m, "Beleid op aanmeldrisico", "Geen ingeschakeld beleid op aanmeldrisico 'gemiddeld' en 'hoog' met MFA en aanmeldfrequentie 'elke keer'",
+                   "CA-beleid voor alle gebruikers met signInRiskLevels medium + high: MFA met signInFrequency = everyTime (blokkeren is strenger en telt ook)", pols)
 
 
 @check("5.2.2.8")

@@ -53,7 +53,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.4.0'
+$CollectorVersion = '0.4.1'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
@@ -442,7 +442,7 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
                 TrackClicks, AllowClickThrough, ScanUrls, EnableForInternalSenders, DeliverMessageAfterScan, DisableUrlRewrite)
         }
         Save-Dataset 'exo.safeAttachmentPolicies' 'Get-SafeAttachmentPolicy' {
-            , @(Get-SafeAttachmentPolicy | Select-Object Name, Identity, Enable, Action)
+            , @(Get-SafeAttachmentPolicy | Select-Object Name, Identity, Enable, Action, QuarantineTag)
         }
         Save-Dataset 'exo.atpPolicyForO365' 'Get-AtpPolicyForO365' {
             Get-AtpPolicyForO365 | Select-Object EnableATPForSPOTeamsODB, EnableSafeDocs, AllowSafeDocsOpen
