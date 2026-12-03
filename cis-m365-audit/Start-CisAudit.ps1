@@ -69,9 +69,15 @@ Compress-Archive -Path (Join-Path $runDir 'raw'), (Join-Path $runDir 'run.json')
     -DestinationPath $zip -Force
 Write-Host "Upload-bestand voor de webapp: $zip" -ForegroundColor Cyan
 
-$py = Get-Command $Python -ErrorAction SilentlyContinue
-if (-not $py) {
-    Write-Host "Python ('$Python') niet gevonden: de checks worden hier niet uitgevoerd. Upload $zip in de webapp (klant > Audits > Run uploaden)." -ForegroundColor Yellow
+# Windows heeft een 'python'-snelkoppeling naar de Microsoft Store die niets doet; daarom echt testen
+$pyOk = $false
+if (Get-Command $Python -ErrorAction SilentlyContinue) {
+    Push-Location $PSScriptRoot
+    try { $null = & $Python -c "import cisaudit" 2>$null; $pyOk = ($LASTEXITCODE -eq 0) } catch { $pyOk = $false }
+    finally { Pop-Location }
+}
+if (-not $pyOk) {
+    Write-Host "Python met het pakket cisaudit ('$Python') niet gevonden: de checks worden hier niet uitgevoerd. Upload $zip in de webapp (klant > Audits > Run uploaden)." -ForegroundColor Yellow
     return
 }
 Push-Location $PSScriptRoot

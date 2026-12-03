@@ -22,10 +22,13 @@ De collector logt per dienst in via de **eigen PowerShell-apps van Microsoft**:
 De rechten zijn **gedelegeerd**: de tool kan nooit meer dan het account zelf mag. Met de rol
 Global Reader is alles dus alleen-lezen, ook als een scope ruimer klinkt.
 
-Teams en SharePoint draaien elk in een eigen PowerShell-proces, omdat de modules verschillende
+Exchange (met Security & Compliance), Teams en SharePoint draaien elk in een eigen PowerShell-proces, omdat de modules verschillende
 versies van de Microsoft-aanmeldbibliotheek (MSAL) meebrengen die niet samen in één proces passen.
 Exchange en Security & Compliance loggen in via een browservenster in plaats van de Windows-
-aanmeldbroker (WAM), die in sommige terminals vastloopt.
+aanmeldbroker (WAM), die in sommige terminals vastloopt. Daarvoor is ExchangeOnlineManagement met de parameter
+`-DisableWAM` nodig; de collector waarschuwt als je versie die niet kent (`Update-Module ExchangeOnlineManagement`).
+Teams heeft geen manier om WAM uit te zetten. Geeft Teams een "WAM Error", start de run dan vanuit een
+gewoon PowerShell 7-venster (niet vanuit de terminal in VS Code of een andere ingebouwde terminal).
 
 Je krijgt een paar keer een inlogvenster (per dienst één). MFA hoef je meestal maar één keer te
 doen, omdat de browser of Windows de aanmelding onthoudt. Er wordt geen wachtwoord opgeslagen;
