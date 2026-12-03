@@ -18,7 +18,8 @@ Opbouw per hoofdstuk (zoals de handmatige opzet die het team gebruikt):
 Alleen controls die niet voldoen komen erin: het oordeel van de auditor ('Voldoet niet' of 'Deels') gaat voor,
 zonder oordeel telt de automatische uitkomst 'Voldoet niet'. Handmatige controls, niet-opgehaalde gegevens en
 fouten zijn geen bevinding, tenzij de auditor ze als 'Voldoet niet' of 'Deels' heeft beoordeeld; dan wordt de
-toelichting van de auditor als waarneming gebruikt.
+vaste feitelijke zin van die control gebruikt. De toelichting van de auditor is een werknotitie en komt nooit
+in het rapport.
 
 De waarnemingen worden per control opgebouwd uit de opgehaalde waarden (aantallen, namen, instellingen). Kan een
 waarde niet worden gelezen, dan wordt een vaste feitelijke zin gebruikt die bij de afwijking hoort.
@@ -647,21 +648,30 @@ CHAPTERS = {
           "bedrijfsgegevens.",
           [({"4.1", "4.2"}, "Apparaten die niet door de organisatie worden beheerd, kunnen daardoor als compliant "
                             "worden aangemerkt en toegang krijgen tot bedrijfsgegevens.")]),
-    "5": ("MICROSOFT ENTRA ID",
-          "Dit hoofdstuk gaat over identiteit en toegang met Microsoft Entra ID, zoals Conditional Access, MFA, "
-          "authenticatiemethoden, applicatietoestemming en apparaatregistratie. Deze instellingen bepalen wie onder "
-          "welke voorwaarden toegang krijgt tot de omgeving.",
-          [({"5.1.2.1", "5.2.2.1", "5.2.2.2", "5.2.2.3", "5.2.2.4", "5.2.2.5", "5.2.2.6", "5.2.2.7", "5.2.2.8",
-             "5.2.2.9", "5.2.2.10", "5.2.2.11", "5.2.2.12", "5.2.2.13", "5.2.2.14", "5.2.2.15", "5.2.2.16", "5.2.2.17",
-             "5.2.3.1", "5.2.3.2", "5.2.3.3", "5.2.3.4", "5.2.3.5", "5.2.3.6", "5.2.3.7", "5.2.3.8", "5.2.3.9",
-             "5.2.3.10", "5.2.4.1", "5.2.4.2", "5.2.4.3", "5.2.4.4", "5.2.4.5", "5.1.8.1"},
-            "Een gestolen wachtwoord of sessietoken kan hierdoor voldoende zijn voor toegang tot de omgeving."),
-           ({"5.1.2.2", "5.1.2.3", "5.1.2.4", "5.1.2.5", "5.1.2.6", "5.1.3.1", "5.1.3.2", "5.1.3.3", "5.1.3.4",
-             "5.1.4.1", "5.1.4.2", "5.1.4.3", "5.1.4.4", "5.1.4.5", "5.1.4.6", "5.1.5.1", "5.1.5.2", "5.1.5.3",
-             "5.1.5.4", "5.1.5.5", "5.1.5.6", "5.1.6.1", "5.1.6.2", "5.1.6.3"},
-            "Gebruikers en externen kunnen meer toegang en rechten krijgen dan nodig."),
-           ({"5.3.1", "5.3.2", "5.3.3", "5.3.4", "5.3.5"},
-            "Bevoorrechte toegang wordt niet beperkt in tijd en niet periodiek beoordeeld.")]),
+    # Entra ID is opgesplitst in drie bevindingen (CIS 5.1, 5.2 en 5.3)
+    "5.1": ("MICROSOFT ENTRA ID - IDENTITEIT EN TENANTINSTELLINGEN",
+            "Dit hoofdstuk gaat over de basisinstellingen van Microsoft Entra ID, zoals wat gebruikers zelf mogen "
+            "aanmaken, het koppelen van apparaten, toestemming voor applicaties en gasttoegang. Deze instellingen "
+            "bepalen welke rechten gebruikers, apparaten, applicaties en gasten standaard krijgen.",
+            [({"5.1.2.2", "5.1.2.3", "5.1.2.4", "5.1.2.5", "5.1.2.6", "5.1.3.1", "5.1.3.2", "5.1.3.3", "5.1.3.4",
+               "5.1.4.1", "5.1.4.2", "5.1.4.3", "5.1.4.4", "5.1.4.5", "5.1.4.6", "5.1.5.1", "5.1.5.2", "5.1.5.3",
+               "5.1.5.4", "5.1.5.5", "5.1.5.6", "5.1.6.1", "5.1.6.2", "5.1.6.3"},
+              "Gebruikers en externen kunnen hierdoor meer toegang en rechten krijgen dan nodig."),
+             ({"5.1.2.1", "5.1.8.1"},
+              "Een gestolen wachtwoord kan hierdoor eerder voldoende zijn voor toegang tot de omgeving.")]),
+    "5.2": ("MICROSOFT ENTRA ID - AUTHENTICATIE EN CONDITIONAL ACCESS",
+            "Dit hoofdstuk gaat over het aanmelden bij Microsoft Entra ID, zoals MFA, Conditional Access, "
+            "authenticatiemethoden, wachtwoordbeleid en self-service wachtwoordherstel. Deze instellingen bepalen "
+            "onder welke voorwaarden iemand toegang krijgt tot de omgeving.",
+            [({f"5.2.{a}.{b}" for a in range(1, 5) for b in range(1, 20)},
+              "Een gestolen wachtwoord of sessietoken kan hierdoor voldoende zijn voor toegang tot de omgeving, ook "
+              "bij beheeraccounts.")]),
+    "5.3": ("MICROSOFT ENTRA ID - IDENTITY GOVERNANCE",
+            "Dit hoofdstuk gaat over het beheer van bevoorrechte toegang met Privileged Identity Management en "
+            "toegangsbeoordelingen. Deze instellingen bepalen hoe lang beheerrechten actief zijn en of toegang "
+            "periodiek wordt gecontroleerd.",
+            [({"5.3.1", "5.3.2", "5.3.3", "5.3.4", "5.3.5"},
+              "Bevoorrechte toegang wordt hierdoor niet beperkt in tijd en niet periodiek beoordeeld.")]),
     "6": ("EXCHANGE ONLINE",
           "Dit hoofdstuk gaat over de configuratie van Exchange Online, zoals mailbox-auditing, mailstroom, doorsturen "
           "en protocollen als SMTP AUTH. Deze instellingen bepalen hoe mail wordt verwerkt en of misbruik van "
@@ -694,6 +704,33 @@ CHAPTERS = {
 }
 
 
+# Volgorde van de bevindingen in het rapport; het rapportnummer is de positie in deze lijst (1 t/m 11), zodat
+# Entra 5.1/5.2/5.3 de hoofdstukken 5, 6 en 7 worden en Exchange, SharePoint, Teams en Fabric 8 t/m 11.
+BLOCK_ORDER = ["1", "2", "3", "4", "5.1", "5.2", "5.3", "6", "7", "8", "9"]
+BLOCK_NUMBER = {k: str(i) for i, k in enumerate(BLOCK_ORDER, start=1)}
+
+
+def block_of(cid: str) -> str:
+    parts = cid.split(".")
+    return ".".join(parts[:2]) if parts[0] == "5" and len(parts) > 2 else parts[0]
+
+
+def block_title(number: str) -> str | None:
+    """Titel voor het Word-rapport ('Microsoft Entra ID - Identiteit en tenantinstellingen') bij een rapportnummer."""
+    key = BLOCK_ORDER[int(number) - 1] if number.isdigit() and 0 < int(number) <= len(BLOCK_ORDER) else None
+    if key is None:
+        return None
+    return WORD_TITLES.get(key)
+
+
+WORD_TITLES = {
+    "1": "Microsoft 365 Admin Center", "2": "Microsoft 365 Defender", "3": "Microsoft Purview",
+    "4": "Microsoft Intune", "5.1": "Microsoft Entra ID - Identiteit en tenantinstellingen",
+    "5.2": "Microsoft Entra ID - Authenticatie en Conditional Access", "5.3": "Microsoft Entra ID - Identity Governance",
+    "6": "Exchange Online", "7": "SharePoint en OneDrive", "8": "Microsoft Teams", "9": "Microsoft Fabric (Power BI)",
+}
+
+
 # ----------------------------------------------------------------------------------------------- selectie
 def is_deviation(item: dict) -> bool:
     """Auditoroordeel gaat voor; zonder oordeel alleen automatische 'Voldoet niet'."""
@@ -707,10 +744,8 @@ def observation(item: dict) -> str:
     fact, detail, _ = C.get(cid, (None, None, None))
     automatic = item.get("status") == "FAIL"
     if not automatic:
-        # handmatig/fout/afwijkend oordeel: de waarneming van de auditor
-        comment = (item.get("auditorComment") or "").strip()
-        if comment:
-            return comment if comment.endswith((".", "!", "?")) else comment + "."
+        # handmatig/fout/afwijkend oordeel: de vaste feitelijke zin. De toelichting van de auditor is een
+        # werknotitie en komt nooit in het rapport.
         return fact or f"[Waarneming aanvullen voor {cid}.]"
     if detail:
         try:
@@ -738,18 +773,20 @@ def _date_nl(iso: str | None) -> str:
 
 
 def chapters(items: list[dict]) -> list[dict]:
-    """Per hoofdstuk met afwijkingen: nummer, naam, inleiding, CIS-regels, risico, aanbeveling en control-id's."""
+    """Per bevinding (hoofdstuk; Entra opgesplitst) met afwijkingen: rapportnummer, naam, inleiding, CIS-regels,
+    risico, aanbeveling en control-id's."""
     devs = [i for i in items if is_deviation(i)]
     out = []
-    for sid in sorted({i["section"] for i in devs}, key=lambda s: int(s)):
-        sub = sorted([i for i in devs if i["section"] == sid], key=lambda i: _key(i["id"]))
-        name, intro, consequences = CHAPTERS.get(sid, ((sub[0].get("sectionName") or sid).upper(), "", []))
+    for key in [k for k in BLOCK_ORDER if any(block_of(i["id"]) == k for i in devs)]:
+        sub = sorted([i for i in devs if block_of(i["id"]) == key], key=lambda i: _key(i["id"]))
+        name, intro, consequences = CHAPTERS[key]
         ids = {i["id"] for i in sub}
         risk = " ".join(observation(i) for i in sub)
         conseq = [s for group, s in consequences if group & ids]
         if conseq:
             risk += " " + " ".join(conseq)
-        out.append({"section": sid, "name": name, "sectionName": sub[0].get("sectionName") or name, "intro": intro,
+        out.append({"section": BLOCK_NUMBER[key], "block": key, "name": name, "title": WORD_TITLES[key],
+                    "sectionName": sub[0].get("sectionName") or name, "intro": intro,
                     "cis": [f"CIS {i['id']} {i['title']}" for i in sub], "risk": risk,
                     "advice": " ".join(dict.fromkeys(advice(i["id"]) for i in sub)),
                     "ids": [i["id"] for i in sub], "impacts": [i.get("impact") for i in sub]})

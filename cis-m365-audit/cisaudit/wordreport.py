@@ -459,11 +459,9 @@ def build_template_report(out: Path, chapters: list[Chapter], values: dict[str, 
 
 
 # ------------------------------------------------------------------------------------------------ invoer
-CHAPTER_TITLES = {
-    "1": "Microsoft 365 Admin Center", "2": "Microsoft 365 Defender", "3": "Microsoft Purview",
-    "4": "Microsoft Intune", "5": "Microsoft Entra ID", "6": "Exchange Online", "7": "SharePoint en OneDrive",
-    "8": "Microsoft Teams", "9": "Microsoft Fabric (Power BI)",
-}
+def chapter_title(number: str) -> str:
+    from .textreport import block_title
+    return block_title(number) or number
 
 
 def chapter_impact(control_ids, impacts: dict[str, str]) -> str:
@@ -505,7 +503,7 @@ def parse_text_report(text: str, impacts: dict[str, str] | None = None) -> tuple
     out = []
     for c in chapters:
         ids = [l.split()[1] for l in c["cis"]]
-        out.append(Chapter(number=c["number"], title=CHAPTER_TITLES.get(c["number"], c["number"]),
+        out.append(Chapter(number=c["number"], title=chapter_title(c["number"]),
                            intro=" ".join(c["intro"]), cis_lines=c["cis"], risk=" ".join(c["risk"]),
                            advice=" ".join(c["advice"]), impact=chapter_impact(ids, impacts), control_ids=ids))
     return meta, out

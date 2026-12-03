@@ -5,13 +5,18 @@ FROM python:3.12-slim-bookworm
 ARG PS_MODULES="Microsoft.Graph.Authentication Microsoft.Graph.Applications ExchangeOnlineManagement MicrosoftTeams PnP.PowerShell"
 RUN apt-get update \
  && apt-get install -y --no-install-recommends wget ca-certificates libicu72 fonts-dejavu-core \
-    libreoffice-writer-nogui poppler-utils \
  && wget -q https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb \
  && dpkg -i packages-microsoft-prod.deb && rm packages-microsoft-prod.deb \
  && apt-get update && apt-get install -y --no-install-recommends powershell \
  && rm -rf /var/lib/apt/lists/*
 RUN pwsh -NoLogo -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; \
     foreach (\$m in '${PS_MODULES}'.Split(' ')) { Install-Module \$m -Scope AllUsers -Force -AcceptLicense }"
+
+# LibreOffice (alleen Writer, zonder GUI) + pdftotext: paginanummers in de inhoudsopgave van het Word-rapport.
+# Aparte laag ná de PowerShell-modules, zodat die (trage) lagen uit de cache blijven komen.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends libreoffice-writer-nogui poppler-utils \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY pyproject.toml ./

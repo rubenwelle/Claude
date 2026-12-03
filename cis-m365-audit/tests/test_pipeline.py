@@ -139,7 +139,7 @@ def test_full_flow_final_report(run):
     body = "\n".join(p.text for p in d.paragraphs)
     assert "Managementsamenvatting" in body
     cells = [c.text for t in d.tables for r in t.rows for c in r.cells]
-    assert "Klant gebruikt geen Teams-vergaderingen extern" in cells
+    assert not any("Klant gebruikt geen Teams-vergaderingen extern" in c for c in cells)  # werknotitie, niet in rapport
     wb = load_workbook(res["excel"])
     assert wb["Controls"].max_row == 1 + len(load_catalog().controls)
     assert verify_manifest(run) == []
@@ -202,7 +202,7 @@ def test_report_contains_screenshots(run):
         1 for f in json.loads((run / "results" / "findings.json").read_text())["findings"] if f["evidenceImage"])
     assert len(Document(build_report(run, screenshots=False, house=False)["word"]).inline_shapes) == 0
     ws = load_workbook(res["excel"])["Controls"]
-    links = [c.hyperlink.target for c in ws["Q"][1:] if c.hyperlink]
+    links = [c.hyperlink.target for c in ws["P"][1:] if c.hyperlink]
     assert "../evidence/6.2.1.png" in links
 
 
@@ -266,3 +266,23 @@ def test_house_template_report(run):
     txt = build_text_report(run).read_text(encoding="utf-8").replace("Customer Lockbox staat uit.", "Lockbox: handmatig aangepast.")
     text2 = _all_text(Document(build_report(run, text=txt)["word"]))
     assert "Lockbox: handmatig aangepast." in text2 and "{{" not in text2
+
+
+def test_auditor_comment_never_in_report(run):
+    """Toelichting van de auditor is een werknotitie: nooit letterlijk in txt, Word of Excel-bijlage."""
+    from cisaudit.textreport import build_text_report
+    xlsx = export_review(run)
+    wb = load_workbook(xlsx)
+    ws = wb["Beoordeling"]
+    head = [c.value for c in ws[1]]
+    for row in range(2, ws.max_row + 1):
+        ws.cell(row=row, column=head.index("Eindoordeel *") + 1).value = "Voldoet niet"
+        ws.cell(row=row, column=head.index("Beoordeeld door *") + 1).value = "A. Auditor"
+        ws.cell(row=row, column=head.index("Toelichting auditor") + 1).value = "Alle 3 staan op On"
+    wb.save(xlsx)
+    import_review(run)
+    assert "Alle 3 staan op On" not in build_text_report(run).read_text(encoding="utf-8")
+    res = build_report(run)
+    assert "Alle 3 staan op On" not in _all_text(Document(res["word"]))
+    xl = load_workbook(res["excel"])["Controls"]
+    assert not any("Alle 3 staan op On" in str(c.value) for row in xl.iter_rows() for c in row)
