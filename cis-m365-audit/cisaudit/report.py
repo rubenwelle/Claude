@@ -184,7 +184,7 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
     )
     if screenshots and any(i.get("evidenceImage") for i in items):
         doc.add_paragraph(
-            "Bij iedere automatisch getoetste control is het bewijs ook weergegeven als terminalvenster: het "
+            "Bij iedere control waarvoor gegevens zijn opgehaald is het bewijs ook weergegeven als terminalvenster: het "
             "commando waarmee de gegevens zijn opgehaald, de relevante uitvoer, de tenant en het tijdstip. Deze "
             "weergave is gemaakt uit het vastgelegde bewijsbestand; de hash daarvan staat onder iedere afbeelding."
         )
@@ -213,7 +213,8 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
                 ["Norm", i["expected"]],
                 ["Toelichting auditor", i["auditorComment"] or "-"],
                 ["Advies", (i["advice"] if i["verdict"] in ("Voldoet niet", "Deels", None) else "-") or "-"],
-                ["Bewijs", f"{i['evidenceFile']} (SHA-256 {i['evidenceSha256'][:16]}…)"],
+                ["Bewijs", f"{i['evidenceFile']} (SHA-256 {i['evidenceSha256'][:16]}…)" if i.get("evidenceFile")
+                           else "Geen opgehaalde gegevens (handmatige beoordeling)"],
             ])
             _shade(t.rows[2].cells[1], VERDICT_COLOR.get(i["verdict"], "FFFFFF"))
             img = run_dir / i["evidenceImage"] if screenshots and i.get("evidenceImage") else None
@@ -231,7 +232,8 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
     manifest_hash = (run_dir / "manifest.sha256").read_text(encoding="utf-8").split()[0]
     doc.add_paragraph(f"Hash van het bewijsmanifest (manifest.json): {manifest_hash}")
     _table(doc, ["Control", "Bewijsbestand", "SHA-256"],
-           [[i["id"], i["evidenceFile"], i["evidenceSha256"]] for i in sorted(items, key=lambda i: _key(i["id"]))],
+           [[i["id"], i["evidenceFile"], i["evidenceSha256"]]
+            for i in sorted(items, key=lambda i: _key(i["id"])) if i.get("evidenceFile")],
            widths=[1.8, 4.2, 10.5])
 
     out.parent.mkdir(parents=True, exist_ok=True)

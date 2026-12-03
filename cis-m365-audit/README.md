@@ -154,9 +154,11 @@ relevante uitvoer in PowerShell-opmaak en de uitkomst. De afbeelding wordt allee
 uit het JSON-bestand opgebouwd; onderaan staat de SHA-256 van dat bestand en de
 PNG zelf staat ook in het manifest. Het JSON-bestand blijft dus het leidende bewijs.
 
-Handmatige controls krijgen geen afbeelding. Lange uitvoer wordt na 48 regels
-afgekapt met een verwijzing naar het JSON-bestand. Uitzetten kan met
-`python -m cisaudit evaluate <run-map> --no-screenshots`. Een ander lettertype
+Een bewijsbestand (JSON + PNG) komt er alleen als er voor die control echt
+gegevens zijn opgehaald; dan zijn er altijd allebei, ook als de uitkomst
+Handmatig is. Controls zonder opgehaalde gegevens (puur handmatig, of de dataset
+is niet opgehaald) krijgen geen bewijsbestand. Lange uitvoer wordt na 48 regels
+afgekapt met een verwijzing naar het JSON-bestand. Een ander lettertype
 kies je met `CIS_SCREENSHOT_FONT=/pad/naar/font.ttf` (standaard DejaVu Sans Mono).
 
 ### 3. Beoordelen

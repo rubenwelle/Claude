@@ -28,7 +28,6 @@ def main(argv=None) -> int:
     e.add_argument("run_dir", type=Path)
     e.add_argument("--levels", nargs="+", choices=["L1", "L2"])
     e.add_argument("--catalog", type=Path)
-    e.add_argument("--no-screenshots", action="store_true", help="geen PNG-terminalweergave per control maken")
     sub.add_parser("review-export").add_argument("run_dir", type=Path)
     ri = sub.add_parser("review-import")
     ri.add_argument("run_dir", type=Path)
@@ -45,7 +44,7 @@ def main(argv=None) -> int:
 
     if a.cmd == "evaluate":
         cat = load_catalog(a.catalog) if a.catalog else load_catalog()
-        doc = evaluate_run(a.run_dir, cat, a.levels, screenshots=not a.no_screenshots)
+        doc = evaluate_run(a.run_dir, cat, a.levels)
         o = doc["summary"]["overall"]
         print(f"{o['total']} controls: {o['pass']} voldoet, {o['fail']} voldoet niet, {o['manual']} handmatig, "
               f"{o['notApplicable']} n.v.t., {o['error']} fout")
