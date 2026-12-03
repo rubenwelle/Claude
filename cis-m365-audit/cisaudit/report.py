@@ -102,7 +102,7 @@ def _fmt_date(iso):
 
 
 def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], unreviewed: list[str],
-               template: Path | None = None) -> None:
+               template: Path | None = None, screenshots: bool = True) -> None:
     run = doc_findings["run"]
     bm = doc_findings["benchmark"]
     sections = {s["section"]: s["name"] for s in doc_findings["summary"]["sections"]}
@@ -175,6 +175,12 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
         "In bijlage A staat het overzicht van bewijsbestanden en hashes, zodat achteraf aantoonbaar is dat het "
         "bewijs niet is gewijzigd."
     )
+    if screenshots and any(i.get("evidenceImage") for i in items):
+        doc.add_paragraph(
+            "Bij iedere automatisch getoetste control is het bewijs ook weergegeven als terminalvenster: het "
+            "commando waarmee de gegevens zijn opgehaald, de relevante uitvoer, de tenant en het tijdstip. Deze "
+            "weergave is gemaakt uit het vastgelegde bewijsbestand; de hash daarvan staat onder iedere afbeelding."
+        )
     if doc_findings.get("collectionErrors"):
         doc.add_paragraph("Bij het ophalen van de volgende gegevens zijn fouten opgetreden; de betreffende controls "
                           "zijn handmatig beoordeeld:")
@@ -203,6 +209,13 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
                 ["Bewijs", f"{i['evidenceFile']} (SHA-256 {i['evidenceSha256'][:16]}…)"],
             ])
             _shade(t.rows[2].cells[1], VERDICT_COLOR.get(i["verdict"], "FFFFFF"))
+            img = run_dir / i["evidenceImage"] if screenshots and i.get("evidenceImage") else None
+            if img and img.exists():
+                doc.add_picture(str(img), width=Cm(16.5))
+                cap = doc.add_paragraph()
+                cr = cap.add_run(f"Bewijs {i['id']}: weergave van {i['evidenceFile']}")
+                cr.italic = True
+                cr.font.size = Pt(8)
             if i["verdict"] in ("Voldoet niet", "Deels") and i.get("rationale"):
                 doc.add_paragraph(f"Waarom dit belangrijk is: {i['rationale']}")
 
@@ -224,8 +237,8 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
     ws.title = "Controls"
     header = ["ID", "Onderdeel", "Control (NL)", "CIS-titel", "Niveau", "Licentie", "Automatisch resultaat",
               "Eindoordeel", "Risico", "Waarneming", "Norm", "Toelichting auditor", "Advies", "Beoordeeld door",
-              "Bewijsbestand", "SHA-256 bewijs"]
-    widths = [9, 22, 40, 50, 7, 8, 14, 14, 9, 50, 40, 40, 50, 16, 24, 66]
+              "Bewijsbestand", "SHA-256 bewijs", "Screenshot"]
+    widths = [9, 22, 40, 50, 7, 8, 14, 14, 9, 50, 40, 40, 50, 16, 24, 66, 24]
     for col, (h, w) in enumerate(zip(header, widths), start=1):
         c = ws.cell(row=1, column=col, value=h)
         c.font = Font(bold=True, color="FFFFFF")
@@ -238,6 +251,11 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
         for col, v in enumerate(row, start=1):
             c = ws.cell(row=r, column=col, value=v)
             c.alignment = Alignment(wrap_text=True, vertical="top")
+        if i.get("evidenceImage"):
+            # de bijlage staat in report/, het bewijs in evidence/
+            link = ws.cell(row=r, column=17, value=i["evidenceImage"])
+            link.hyperlink = f"../{i['evidenceImage']}"
+            link.font = Font(color="0563C1", underline="single")
         ws.cell(row=r, column=8).fill = PatternFill("solid", fgColor=VERDICT_COLOR.get(i["verdict"], "FFFFFF"))
     ws.freeze_panes = "C2"
     ws.auto_filter.ref = ws.dimensions
@@ -254,7 +272,7 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
     wb.save(out)
 
 
-def build_report(run_dir: Path, final: bool = False, template: Path | None = None) -> dict:
+def build_report(run_dir: Path, final: bool = False, template: Path | None = None, screenshots: bool = True) -> dict:
     run_dir = Path(run_dir)
     doc_findings, items, unreviewed = merged_findings(run_dir)
     if final and unreviewed:
@@ -266,7 +284,7 @@ def build_report(run_dir: Path, final: bool = False, template: Path | None = Non
     suffix = "" if not unreviewed else "_CONCEPT"
     word = run_dir / "report" / f"{base}{suffix}.docx"
     excel = run_dir / "report" / f"{base}{suffix}_bijlage.xlsx"
-    build_word(run_dir, word, doc_findings, items, unreviewed, template)
+    build_word(run_dir, word, doc_findings, items, unreviewed, template, screenshots)
     build_excel(excel, doc_findings, items)
     return {"word": word, "excel": excel, "draft": bool(unreviewed), "unreviewed": unreviewed,
             "manifestSha256": sha256_file(run_dir / "manifest.json")}

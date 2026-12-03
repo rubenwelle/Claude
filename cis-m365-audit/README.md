@@ -129,10 +129,26 @@ run.json                 klant, tenant, tijdstip, uitvoerder
 collection-log.json      per dataset: bron, gelukt/mislukt, foutmelding, hash
 raw/*.json               ruwe configuratie per dataset
 evidence/<control>.json  bewijs per control: verwachte waarde, aangetroffen waarde, relevante data, bron-hashes
+evidence/<control>.png   hetzelfde bewijs als terminal-screenshot (commando, uitvoer, tenant, tijdstip)
 results/findings.json    alle bevindingen met status, risico en advies
 review/beoordeling.xlsx  beoordelingsbestand voor de auditor
 manifest.json (+ .sha256) SHA-256 van ieder bestand
 ```
+
+#### Bewijs als terminal-screenshot
+
+Bij iedere automatisch getoetste control maakt `evaluate` naast het JSON-bewijs
+een PNG die eruitziet als een PowerShell-venster: tenant, control, tijdstip van
+ophalen, het commando waarmee de gegevens zijn opgehaald (bijv.
+`Get-HostedOutboundSpamFilterPolicy` of `Invoke-MgGraphRequest -Uri ...`), de
+relevante uitvoer in PowerShell-opmaak en de uitkomst. De afbeelding wordt alleen
+uit het JSON-bestand opgebouwd; onderaan staat de SHA-256 van dat bestand en de
+PNG zelf staat ook in het manifest. Het JSON-bestand blijft dus het leidende bewijs.
+
+Handmatige controls krijgen geen afbeelding. Lange uitvoer wordt na 48 regels
+afgekapt met een verwijzing naar het JSON-bestand. Uitzetten kan met
+`python -m cisaudit evaluate <run-map> --no-screenshots`. Een ander lettertype
+kies je met `CIS_SCREENSHOT_FONT=/pad/naar/font.ttf` (standaard DejaVu Sans Mono).
 
 ### 3. Beoordelen
 
@@ -157,8 +173,10 @@ Zonder volledige beoordeling komt er een rapport met `_CONCEPT` in de naam en ee
 waarschuwing op de voorpagina; met `--final` weigert het commando dan. Het
 rapport bevat een managementsamenvatting, score per onderdeel, de belangrijkste
 bevindingen, scope en werkwijze, alle bevindingen met oordeel, risico, advies en
-bewijsverwijzing, en een bijlage met alle bewijshashes. De Excel-bijlage bevat
-alle controls.
+bewijsverwijzing en de terminal-screenshot van het bewijs, en een bijlage met
+alle bewijshashes. De Excel-bijlage bevat alle controls met een link naar de
+screenshot (`../evidence/<control>.png`, dus houd de runmap bij elkaar). Wil je
+het rapport zonder afbeeldingen: `--no-screenshots`.
 
 Met `--template` wordt jullie eigen Word-sjabloon (stijlen, kop- en voettekst,
 voorblad) als basis gebruikt.

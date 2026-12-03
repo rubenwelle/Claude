@@ -155,3 +155,49 @@ def test_levels_filter(tmp_path):
     shutil.copytree(FIXTURE, d)
     doc = evaluate_run(d, levels=["L1"])
     assert all(f["level"] == "L1" for f in doc["findings"])
+
+
+def test_evidence_screenshots(run):
+    from PIL import Image
+    from cisaudit.evidence import sha256_file
+    from cisaudit.screenshot import build_lines, command_for
+
+    doc = json.loads((run / "results" / "findings.json").read_text())
+    for f in doc["findings"]:
+        if f["status"] == "MANUAL":
+            assert f["evidenceImage"] is None
+            assert not (run / "evidence" / f"{f['id']}.png").exists()
+        else:
+            png = run / f["evidenceImage"]
+            assert png.exists() and sha256_file(png) == f["evidenceImageSha256"]
+    f = next(x for x in doc["findings"] if x["id"] == "6.2.1")
+    with Image.open(run / f["evidenceImage"]) as img:
+        assert img.format == "PNG" and img.width > 800
+    # de afbeelding wordt opgebouwd uit het JSON-bewijs: commando, tenant, uitvoer en uitkomst
+    ev = json.loads((run / f["evidenceFile"]).read_text())
+    text = "\n".join(t for _, t in build_lines(ev, f["evidenceFile"]))
+    assert "Get-HostedOutboundSpamFilterPolicy" in text and "contoso.onmicrosoft.com" in text
+    assert "AutoForwardingMode" in text and "Resultaat" in text
+    assert command_for("GET /v1.0/domains") == "Invoke-MgGraphRequest -Method GET -Uri 'https://graph.microsoft.com/v1.0/domains'"
+    # PNG's vallen onder het manifest
+    assert verify_manifest(run) == []
+    (run / f["evidenceImage"]).write_bytes(b"nep")
+    assert f"gewijzigd: {f['evidenceImage']}" in verify_manifest(run)
+
+
+def test_report_contains_screenshots(run):
+    res = build_report(run)
+    assert len(Document(res["word"]).inline_shapes) == sum(
+        1 for f in json.loads((run / "results" / "findings.json").read_text())["findings"] if f["evidenceImage"])
+    assert len(Document(build_report(run, screenshots=False)["word"]).inline_shapes) == 0
+    ws = load_workbook(res["excel"])["Controls"]
+    links = [c.hyperlink.target for c in ws["Q"][1:] if c.hyperlink]
+    assert "../evidence/6.2.1.png" in links
+
+
+def test_no_screenshots_option(tmp_path):
+    d = tmp_path / "run"
+    shutil.copytree(FIXTURE, d)
+    doc = evaluate_run(d, screenshots=False)
+    assert all(f["evidenceImage"] is None for f in doc["findings"])
+    assert not list((d / "evidence").glob("*.png"))
