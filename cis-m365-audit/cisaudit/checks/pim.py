@@ -8,11 +8,60 @@ from ..rawdata import MissingDataset
 from . import check
 from .entra import ADMIN_ROLES
 
+NO_P2 = ("Geen Entra ID P2- of ID Governance-licentie aanwezig; "
+         "PIM/access reviews zijn niet beschikbaar en niet ingericht")
+ACTIVE_SKU = {"enabled", "warning"}
+ACTIVE_PLAN = {"success", "pendingprovisioning", "pendingactivation"}
+
+
+def _p2_plans(sku: dict) -> list[str]:
+    return [p.get("servicePlanName") for p in sku.get("servicePlans") or []
+            if (p.get("servicePlanName") or "").upper() == "AAD_PREMIUM_P2"
+            or "GOVERNANCE" in (p.get("servicePlanName") or "").upper()]
+
+
+def _no_p2_licence(raw):
+    """Stelt uit graph.subscribedSkus vast of er GEEN actief plan Entra ID P2 / ID Governance is.
+    Geeft een FAIL-resultaat terug als dat zeker is, anders None (dan loopt de check gewoon door).
+    Oudere runs zonder servicePlans zijn niet sluitend en veranderen dus niets."""
+    try:
+        data = raw.envelope("graph.subscribedSkus").get("data")
+    except MissingDataset:
+        return None
+    skus = [s for s in (data if isinstance(data, list) else [data]) if isinstance(s, dict) and s.get("skuId")]
+    if not skus or not all("servicePlans" in s for s in skus):
+        return None
+    skus = raw.list("graph.subscribedSkus")  # nu pas als bron (bewijs) vastleggen
+    active = []
+    for s in skus:
+        enabled = ((s.get("prepaidUnits") or {}).get("enabled"))
+        sku_on = (s.get("capabilityStatus") or "").lower() in ACTIVE_SKU and (enabled is None or enabled > 0)
+        for p in s.get("servicePlans") or []:
+            if p.get("servicePlanName") in _p2_plans(s) and sku_on \
+                    and (p.get("provisioningStatus") or "").lower() in ACTIVE_PLAN:
+                active.append(f"{s.get('skuPartNumber')}: {p.get('servicePlanName')}")
+    if active:
+        return None
+    ev = {"licenties": [{"skuPartNumber": s.get("skuPartNumber"), "capabilityStatus": s.get("capabilityStatus"),
+                         "enabledUnits": (s.get("prepaidUnits") or {}).get("enabled"),
+                         "p2OfGovernancePlannen": _p2_plans(s)} for s in skus]}
+    return failed(NO_P2, expected="Actief plan AAD_PREMIUM_P2 of ID Governance (enabled units > 0)",
+                  actual="Geen", evidence=ev)
+
+
+def _requires_p2(fn):
+    def wrapper(raw):
+        return _no_p2_licence(raw) or fn(raw)
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
+
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
 PRA = "e8611ab8-c189-46e8-94e1-60213ab1f814"
 
 
 @check("5.3.1")
+@_requires_p2
 def privileged_assignments_activated(raw):
     """CIS: voor elke actieve toewijzing van een bevoorrechte rol (isPrivileged): gebruikers en groepen
     assignmentType = Activated (Assigned alleen voor maximaal 2 break-glass Global Administrators);
@@ -69,11 +118,13 @@ def _approval(raw, role_id, label):
 
 
 @check("5.3.4")
+@_requires_p2
 def ga_activation_approval(raw):
     return _approval(raw, GLOBAL_ADMIN, "Global Administrator")
 
 
 @check("5.3.5")
+@_requires_p2
 def pra_activation_approval(raw):
     return _approval(raw, PRA, "Privileged Role Administrator")
 
@@ -104,6 +155,7 @@ def _scope_text(d, key):
 
 
 @check("5.3.2")
+@_requires_p2
 def guest_access_reviews(raw):
     rows = []
     for d in raw.list("graph.accessReviews"):
@@ -134,6 +186,7 @@ REVIEW_ROLES = {
 
 
 @check("5.3.3")
+@_requires_p2
 def role_access_reviews(raw):
     now = _dt.date.today().isoformat()
     covered, rows = set(), []

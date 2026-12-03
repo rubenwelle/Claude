@@ -53,7 +53,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.5.0'
+$CollectorVersion = '0.5.1'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
@@ -300,7 +300,19 @@ Save-Dataset 'graph.securityDefaults' 'GET /v1.0/policies/identitySecurityDefaul
 Save-Dataset 'graph.subscribedSkus' 'GET /v1.0/subscribedSkus' {
     # Invoke-Graph geeft de lijst als één object terug: eerst in een variabele, anders krijgt Select-Object de hele array
     $skus = Invoke-Graph '/v1.0/subscribedSkus'
-    , @($skus | Select-Object skuId, skuPartNumber, capabilityStatus, consumedUnits)
+    # servicePlans en prepaidUnits: nodig om vast te stellen of Entra ID P2 / ID Governance actief is (5.3.x)
+    , @($skus | ForEach-Object {
+        [pscustomobject]@{
+            skuId            = $_.skuId
+            skuPartNumber    = $_.skuPartNumber
+            capabilityStatus = $_.capabilityStatus
+            consumedUnits    = $_.consumedUnits
+            prepaidUnits     = $_.prepaidUnits
+            servicePlans     = @($_.servicePlans | ForEach-Object {
+                [pscustomobject]@{ servicePlanName = $_.servicePlanName; provisioningStatus = $_.provisioningStatus }
+            })
+        }
+    })
 }
 Save-Dataset 'graph.groups' 'GET /v1.0/groups (Microsoft 365-groepen)' {
     Invoke-Graph "/v1.0/groups?`$filter=groupTypes/any(c:c eq 'Unified')&`$select=id,displayName,visibility,createdDateTime&`$top=999"
