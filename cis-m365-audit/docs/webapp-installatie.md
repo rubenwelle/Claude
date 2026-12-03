@@ -113,7 +113,10 @@ Sessies verlopen na `CIS_SESSION_HOURS` uur. Alle aanmeldingen en acties staan i
 5. **Audit starten**: de worker haalt alles op en voert de checks uit; de voortgang is live te volgen.
 6. **Bevindingen** per onderdeel en status, met filters, de vergelijking met de vorige audit en per
    control het bewijs. Vul per control het eindoordeel in; *Voorstel overnemen* doet dat in één keer
-   voor alle controls die automatisch voldoen of n.v.t. zijn, op naam van de auditor.
+   voor alle controls die automatisch voldoen of n.v.t. zijn, en *Alle 'Voldoet niet' goedkeuren* voor alle
+   automatische afwijkingen (risico = impact uit de catalogus), op naam van de auditor. Met een onderdeel in het
+   filter geldt dat alleen voor dat onderdeel. Handmatige controls blijven open; losse controls kun je altijd
+   nog aanpassen.
 7. **Export afwijkingen** kan zodra alle controls beoordeeld zijn: een zip met alle instellingen die niet
    voldoen en de bijbehorende bestanden (zie hieronder). Daarmee maak je, eventueel met Claude, het rapport of
    een opzet daarvoor. Beoordelen blijft daarna mogelijk; maak dan gewoon een nieuwe export.
