@@ -551,13 +551,29 @@ if ($OnlySection -eq 'Teams') {
         if ($isInteractive) {
             # Vanaf MicrosoftTeams 7.9 is WAM standaard; met -DisableWAM wordt het een gewoon browservenster
             $teamsArgs = @{ TenantId = $cfg.tenantId; AccountId = $cfg.account }
+            $teamsVersion = (Get-Module MicrosoftTeams).Version
+            Write-Host "  MicrosoftTeams-module: versie $teamsVersion"
             if ((Get-Command Connect-MicrosoftTeams).Parameters.ContainsKey('DisableWAM')) {
                 $teamsArgs.DisableWAM = $true
-                Write-Host '  Inloggen bij Teams: er opent een browservenster of -tabblad.' -ForegroundColor Cyan
+                # Met -AccountId probeert de module eerst stil in te loggen via WAM met het Windows-account van deze pc
+                # (AADSTS50020 als dat een ander tenant is). Zonder -AccountId volgt direct het browservenster.
+                $teamsArgs.Remove('AccountId')
+                Write-Host "  Inloggen bij Teams (-DisableWAM): er opent een browservenster of -tabblad. Kies daar $($cfg.account)." -ForegroundColor Cyan
             } else {
-                Write-Host '  Inloggen bij Teams: er opent een aanmeldvenster.' -ForegroundColor Cyan
+                Write-Host "  [let op] MicrosoftTeams $teamsVersion kent -DisableWAM niet; inloggen gaat via WAM, wat vaak mislukt (WAM Error 3399614467)." -ForegroundColor Yellow
+                Write-Host '  Installeer een nieuwere versie: Install-Module MicrosoftTeams -Scope CurrentUser -Force -AllowClobber' -ForegroundColor Yellow
             }
-            Connect-MicrosoftTeams @teamsArgs | Out-Null
+            try {
+                Connect-MicrosoftTeams @teamsArgs | Out-Null
+            } catch {
+                if ("$($_.Exception.Message)" -match 'AADSTS50020') {
+                    throw "Teams logde in met een ander account dan $($cfg.account) (waarschijnlijk het Windows-account van deze pc, via WAM). Oorspronkelijke fout: $($_.Exception.Message)"
+                }
+                if (-not $teamsArgs.DisableWAM -and "$($_.Exception.Message)" -match 'WAM') {
+                    throw "MicrosoftTeams $teamsVersion logt in via WAM en dat mislukt hier. Installeer een versie met -DisableWAM (7.9 of nieuwer): Install-Module MicrosoftTeams -Scope CurrentUser -Force -AllowClobber. Oorspronkelijke fout: $($_.Exception.Message)"
+                }
+                throw
+            }
         } else {
             Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
         }
