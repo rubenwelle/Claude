@@ -47,7 +47,9 @@ param(
     [ValidateSet('Exchange', 'Teams', 'SharePoint')] [string] $OnlySection,
     [string] $RunDirectory,
     [string] $TenantId,
-    [string] $SpoAdminUrl
+    [string] $SpoAdminUrl,
+    # Maximale duur per apart proces (Exchange, Teams, SharePoint); daarna wordt het gestopt en gaat de run door
+    [int] $SectionTimeoutMinutes = 15
 )
 
 $ErrorActionPreference = 'Stop'
@@ -115,13 +117,34 @@ function Invoke-CisSectionProcess([string] $Section) {
     if ($isInteractive) { $a += '-Interactive'; if ($cfg.account) { $a += '-Account', $cfg.account } }
     if ($SkipExchange) { $a += '-SkipExchange' }
     if ($SkipCompliance) { $a += '-SkipCompliance' }
+    $sectionLog = Join-Path $runDir 'logs' "$($Section.ToLower()).log"
     $oldPw = $env:CIS_CERT_PASSWORD
     if ($CertificatePassword) { $env:CIS_CERT_PASSWORD = $CertificatePassword }
     try {
-        # Eigen proces in hetzelfde consolevenster (geen omgeleide uitvoer), zodat de aanmeldvensters een venster hebben
         $quoted = $a | ForEach-Object { if ("$_" -match '[\s"]') { '"' + ("$_" -replace '"', '\"') + '"' } else { "$_" } }
-        Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList ($quoted -join ' ') -NoNewWindow -Wait | Out-Null
+        $sp = @{ FilePath = (Get-Process -Id $PID).Path; ArgumentList = ($quoted -join ' '); PassThru = $true }
+        if ($IsWindows) {
+            # Eigen, zichtbaar PowerShell-venster: de aanmeldvensters hebben dan een echt bovenliggend venster (WAM)
+            Write-Host "  Er opent een apart PowerShell-venster voor $Section. Log daar in; het venster sluit vanzelf." -ForegroundColor Cyan
+        } else {
+            $sp.NoNewWindow = $true
+        }
+        Write-Host "  Voortgang en fouten: $sectionLog (maximaal $SectionTimeoutMinutes minuten)"
+        $p = Start-Process @sp
+        if (-not $p.WaitForExit($SectionTimeoutMinutes * 60 * 1000)) {
+            try { $p.Kill($true) } catch { }
+            $log.Add([ordered]@{ dataset = "$($Section.ToLower()).*"; source = "apart pwsh-proces ($Section)"; success = $false
+                error = "Gestopt na $SectionTimeoutMinutes minuten zonder resultaat (bleef hangen, bijv. op het inloggen). Zie $sectionLog" })
+            Write-Host "  [fout] $Section gestopt na $SectionTimeoutMinutes minuten; zie $sectionLog" -ForegroundColor Red
+            Remove-Item $partLog -Force -ErrorAction SilentlyContinue
+            return
+        }
     } finally { $env:CIS_CERT_PASSWORD = $oldPw }
+    if ($IsWindows -and (Test-Path $sectionLog)) {
+        # Uitvoer van het aparte venster ook hier tonen
+        Get-Content $sectionLog | Where-Object { $_ -notmatch '^\*{10,}' -and $_ -notmatch '^(Start time|End time|Username|RunAs User|Configuration Name|Machine|Host Application|Process ID|PSVersion|PSEdition|GitCommitId|OS|Platform|PSCompatibleVersions|PSRemotingProtocolVersion|SerializationVersion|WSManStackVersion|PowerShell transcript start|PowerShell transcript end|Transcript started)' } |
+            ForEach-Object { Write-Host "  | $_" }
+    }
     if (Test-Path $partLog) {
         foreach ($e in (Get-Content $partLog -Raw | ConvertFrom-Json).datasets) { $log.Add($e) }
         Remove-Item $partLog -Force
@@ -174,6 +197,12 @@ function Invoke-Graph([string] $Uri, [switch] $Single) {
     return , $items.ToArray()
 }
 
+if ($OnlySection) {
+    $logDir = Join-Path $runDir 'logs'
+    New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+    try { Start-Transcript -Path (Join-Path $logDir "$($OnlySection.ToLower()).log") -Force | Out-Null } catch { }
+    $Host.UI.RawUI.WindowTitle = "CIS-audit: $OnlySection ($($cfg.tenantDomain))"
+}
 if (-not $OnlySection) {
 Write-Host "CIS-collectie voor $($cfg.customer) ($($cfg.tenantDomain)) -> $runDir"
 
@@ -365,6 +394,7 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
             # WAM (Windows-aanmeldbroker) geeft in sommige terminals een NullReferenceException; gewoon browservenster gebruiken
             $exoArgs = @{ UserPrincipalName = $cfg.account; ShowBanner = $false }
             if ((Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('DisableWAM')) { $exoArgs.DisableWAM = $true }
+            Write-Host '  Inloggen bij Exchange Online: er opent een browservenster of -tabblad (kijk ook achter andere vensters).' -ForegroundColor Cyan
             Connect-ExchangeOnline @exoArgs
         } else {
             Connect-ExchangeOnline -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
@@ -485,6 +515,7 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipCompliance) {
         if ($isInteractive) {
             $ippsArgs = @{ UserPrincipalName = $cfg.account; ShowBanner = $false }
             if ((Get-Command Connect-IPPSSession).Parameters.ContainsKey('DisableWAM')) { $ippsArgs.DisableWAM = $true }
+            Write-Host '  Inloggen bij Security & Compliance: er opent een browservenster of -tabblad.' -ForegroundColor Cyan
             Connect-IPPSSession @ippsArgs
         } else {
             Connect-IPPSSession -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
@@ -518,6 +549,7 @@ if ($OnlySection -eq 'Teams') {
     try {
         Import-Module MicrosoftTeams
         if ($isInteractive) {
+            Write-Host '  Inloggen bij Teams: er opent een aanmeldvenster.' -ForegroundColor Cyan
             Connect-MicrosoftTeams -TenantId $cfg.tenantId -AccountId $cfg.account | Out-Null
         } else {
             Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
@@ -622,6 +654,7 @@ if ($OnlySection) {
     # Kindproces: alleen het logboek van dit onderdeel teruggeven aan het hoofdproces
     [ordered]@{ datasets = $log } | ConvertTo-Json -Depth 5 |
         Set-Content (Join-Path $runDir "collection-log.$($OnlySection.ToLower()).json") -Encoding utf8
+    try { Stop-Transcript | Out-Null } catch { }
     exit 0
 }
 
