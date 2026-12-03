@@ -326,3 +326,13 @@ def test_dlp_copilot_location_as_string(tmp_path):
            "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications",
            "Locations": '[{"Workload":"Applications","Location":"Copilot.M365"}]', "TeamsLocation": None}
     assert REGISTRY["3.2.3"](make_raw(tmp_path, ipps__dlpPolicies=[pol])).status == "PASS"
+
+
+@pytest.mark.parametrize("zap,rules,status,word", [
+    (True, [], "PASS", "zonder uitzonderingen"),
+    (True, [{"ExceptIfSentToMemberOf": ["VIP"]}], "PASS", "1 uitzondering"),
+    (False, [], "FAIL", "uit"),
+])
+def test_teams_zap_with_rule_exceptions(tmp_path, zap, rules, status, word):
+    r = REGISTRY["2.4.4"](make_raw(tmp_path, exo__teamsProtectionPolicy={"ZapEnabled": zap}, exo__teamsProtectionPolicyRule=rules))
+    assert r.status == status and word in r.summary

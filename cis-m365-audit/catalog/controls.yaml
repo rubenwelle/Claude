@@ -590,7 +590,7 @@ controls:
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.teamsProtectionPolicy]
+    datasets: [exo.teamsProtectionPolicy, exo.teamsProtectionPolicyRule]
     rationale_nl: >-
       Achteraf als kwaadaardig herkende Teams-berichten worden automatisch verwijderd.
     remediation_nl: >-

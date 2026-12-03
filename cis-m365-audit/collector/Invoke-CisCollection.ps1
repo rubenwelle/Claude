@@ -461,6 +461,13 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
         Save-Dataset 'exo.teamsProtectionPolicy' 'Get-TeamsProtectionPolicy' {
             Get-TeamsProtectionPolicy | Select-Object Identity, ZapEnabled
         }
+        Save-Dataset 'exo.teamsProtectionPolicyRule' 'Get-TeamsProtectionPolicyRule' {
+            # 2.4.4: uitzonderingen op ZAP voor Teams (geen regel = geen uitzonderingen)
+            , @(Get-TeamsProtectionPolicyRule -ErrorAction SilentlyContinue | Select-Object Identity, State,
+                @{ n = 'ExceptIfSentTo'; e = { @($_.ExceptIfSentTo | ForEach-Object { "$_" }) } },
+                @{ n = 'ExceptIfSentToMemberOf'; e = { @($_.ExceptIfSentToMemberOf | ForEach-Object { "$_" }) } },
+                @{ n = 'ExceptIfRecipientDomainIs'; e = { @($_.ExceptIfRecipientDomainIs | ForEach-Object { "$_" }) } })
+        }
         Save-Dataset 'exo.mailboxAuditBypass' 'Get-MailboxAuditBypassAssociation (alleen AuditBypassEnabled = True)' {
             , @(Get-MailboxAuditBypassAssociation -ResultSize Unlimited | Where-Object { $_.AuditBypassEnabled } | Select-Object Name, AuditBypassEnabled)
         }

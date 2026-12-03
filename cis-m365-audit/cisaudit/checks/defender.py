@@ -1,4 +1,5 @@
 from ..model import failed, not_applicable, passed
+from ..rawdata import MissingDataset
 from . import check, mail_domains, setting_check
 
 
@@ -228,9 +229,27 @@ def outbound_limits(raw):
 
 @check("2.4.4")
 def teams_zap(raw):
-    return setting_check(raw, "exo.teamsProtectionPolicy", {"ZapEnabled": True},
-                         "Zero-hour auto purge voor Teams staat aan", "Zero-hour auto purge voor Teams staat uit")
-
+    pol = raw.get("exo.teamsProtectionPolicy") or {}
+    if isinstance(pol, list):
+        pol = pol[0] if pol else {}
+    zap = pol.get("ZapEnabled")
+    try:
+        rules = raw.list("exo.teamsProtectionPolicyRule")
+    except MissingDataset:
+        rules = None  # oudere run zonder deze dataset
+    keys = ("ExceptIfSentTo", "ExceptIfSentToMemberOf", "ExceptIfRecipientDomainIs")
+    exceptions = {k: [x for r in (rules or []) for x in (r.get(k) or []) if x] for k in keys}
+    exceptions = {k: v for k, v in exceptions.items() if v}
+    ev = {"ZapEnabled": zap, "exceptions": exceptions if rules is not None else "niet opgehaald"}
+    expected = "ZapEnabled = True; uitzonderingen (ExceptIf*) alleen als die gerechtvaardigd zijn"
+    if zap is not True:
+        return failed("Zero-hour auto purge voor Teams staat uit", expected=expected, actual=ev, evidence=ev)
+    if exceptions:
+        n = sum(len(v) for v in exceptions.values())
+        return passed(f"Zero-hour auto purge voor Teams staat aan, met {n} uitzondering(en): beoordeel of die gerechtvaardigd zijn",
+                      expected=expected, actual=ev, evidence=ev)
+    note = "" if rules is not None else " (uitzonderingen niet opgehaald in deze run)"
+    return passed(f"Zero-hour auto purge voor Teams staat aan zonder uitzonderingen{note}", expected=expected, actual=ev, evidence=ev)
 
 @check("2.1.11")
 def comprehensive_attachment_filter(raw):
