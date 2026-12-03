@@ -156,3 +156,30 @@ def test_client_guide_lists_all_permissions():
             assert f"`{p['value']}`" in guide, p["value"]
     for r in perms["directoryRoles"]:
         assert r["name"] in guide
+
+
+def _abt(timeout):
+    return [{"displayName": "DefaultTimeoutPolicy", "definition": [json.dumps(
+        {"ActivityBasedTimeoutPolicy": {"Version": 1, "ApplicationPolicies": [
+            {"ApplicationId": "default", "WebSessionIdleTimeout": timeout}]}})]}]
+
+
+AER = ca(displayName="Idle", grantControls=None, conditions={"applications": {"includeApplications": ["Office365"]}},
+         sessionControls={"applicationEnforcedRestrictions": {"isEnabled": True}})
+
+
+@pytest.mark.parametrize("timeout,policies,status", [
+    ("03:00:00", [AER], "PASS"),
+    ("1.00:00:00", [AER], "FAIL"),          # 24 uur
+    ("01:00:00", [ca()], "FAIL"),           # geen CA-beleid met app enforced restrictions
+    (None, [AER], "FAIL"),                  # geen timeoutbeleid
+])
+def test_idle_session_timeout(tmp_path, timeout, policies, status):
+    raw = make_raw(tmp_path, graph__activityBasedTimeoutPolicies=_abt(timeout) if timeout else [],
+                   graph__conditionalAccessPolicies=policies)
+    assert REGISTRY["1.3.2"](raw).status == status
+
+
+def test_idle_session_timeout_falls_back_to_sharepoint(tmp_path):
+    raw = make_raw(tmp_path, graph__sharepointSettings={"idleSessionSignOut": {"isEnabled": True, "signOutAfterInSeconds": 3600}})
+    assert REGISTRY["1.3.2"](raw).status == "PASS"

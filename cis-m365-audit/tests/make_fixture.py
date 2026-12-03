@@ -38,6 +38,9 @@ datasets = {
         {"id": "contoso-marketing.nl", "isVerified": True, "isDefault": False, "supportedServices": ["Email"],
          "passwordValidityPeriodInDays": 90},
     ]),
+    "graph.activityBasedTimeoutPolicies": ("GET /v1.0/policies/activityBasedTimeoutPolicies", [
+        {"id": "abt-1", "displayName": "DefaultTimeoutPolicy", "isOrganizationDefault": True,
+         "definition": ['{"ActivityBasedTimeoutPolicy":{"Version":1,"ApplicationPolicies":[{"ApplicationId":"default","WebSessionIdleTimeout":"01:00:00"}]}}']}]),
     "graph.conditionalAccessPolicies": ("GET /v1.0/identity/conditionalAccess/policies", [
         {"id": "ca-1", "displayName": "CA001 MFA beheerders", "state": "enabled",
          "conditions": {"users": {"includeRoles": [GA, EXA], "excludeUsers": ["breakglass"]},
@@ -66,6 +69,9 @@ datasets = {
                         "applications": {"includeApplications": ["All"]},
                         "clientAppTypes": ["exchangeActiveSync", "other"]},
          "grantControls": {"operator": "OR", "builtInControls": ["block"]}},
+        {"id": "ca-10", "displayName": "CA010 Idle timeout onbeheerde apparaten", "state": "enabled",
+         "conditions": {"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["Office365"]}},
+         "sessionControls": {"applicationEnforcedRestrictions": {"isEnabled": True}}},
     ]),
     "graph.authorizationPolicy": ("GET /v1.0/policies/authorizationPolicy", {
         "guestUserRoleId": "10dae51f-b6af-4016-8d66-8c2a99b929b3", "allowInvitesFrom": "everyone",

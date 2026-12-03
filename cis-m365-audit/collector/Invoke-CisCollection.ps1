@@ -256,6 +256,10 @@ Save-Dataset 'graph.privilegedRoleMembers' 'GET /v1.0/directoryRoles + /members 
     })
 }
 # bèta: bevat ook sessiebesturing zoals Token Protection (secureSignInSession)
+Save-Dataset 'graph.activityBasedTimeoutPolicies' 'GET /v1.0/policies/activityBasedTimeoutPolicies' {
+    # Idle session timeout uit het M365 admin center (1.3.2); vereist Policy.Read.All
+    Invoke-Graph '/v1.0/policies/activityBasedTimeoutPolicies'
+}
 Save-Dataset 'graph.conditionalAccessPolicies' 'GET /beta/identity/conditionalAccess/policies' {
     Invoke-Graph '/beta/identity/conditionalAccess/policies'
 }

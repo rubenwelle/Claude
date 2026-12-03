@@ -1,3 +1,7 @@
+import json
+import re
+
+from ..rawdata import MissingDataset
 from ..model import failed, not_applicable, passed
 from . import check
 
@@ -119,9 +123,62 @@ def public_groups(raw):
 
 @check("1.3.2")
 def idle_session_timeout(raw):
+    """Idle session timeout (M365 admin center) = activityBasedTimeoutPolicy, plus een CA-beleid met
+    'app enforced restrictions' voor Exchange/SharePoint zodat het alleen voor onbeheerde apparaten geldt.
+    Zonder activityBasedTimeoutPolicies-dataset (oudere runs) valt de check terug op de SharePoint-instelling."""
+    expected = ("Idle session timeout (M365 admin center) ingeschakeld, maximaal 3 uur, en een ingeschakeld "
+                "CA-beleid met 'Use app enforced restrictions' voor Office 365 / Exchange / SharePoint")
+    try:
+        policies = raw.list("graph.activityBasedTimeoutPolicies")
+    except MissingDataset:
+        return _idle_from_sharepoint(raw, expected)
+    timeouts = []
+    for p in policies:
+        for d in p.get("definition") or []:
+            try:
+                apps = (json.loads(d).get("ActivityBasedTimeoutPolicy") or {}).get("ApplicationPolicies") or []
+            except (TypeError, ValueError):
+                continue
+            for a in apps:
+                secs = _timespan_seconds(a.get("WebSessionIdleTimeout"))
+                timeouts.append({"policy": p.get("displayName"), "applicationId": a.get("ApplicationId"),
+                                 "webSessionIdleTimeout": a.get("WebSessionIdleTimeout"), "seconds": secs})
+    ca = [{"name": p.get("displayName"), "state": p.get("state"),
+           "apps": ((p.get("conditions") or {}).get("applications") or {}).get("includeApplications") or []}
+          for p in raw.list("graph.conditionalAccessPolicies")
+          if (((p.get("sessionControls") or {}).get("applicationEnforcedRestrictions") or {}).get("isEnabled"))]
+    ca_ok = [c for c in ca if c["state"] == "enabled" and
+             set(c["apps"]) & {"Office365", "All", "00000002-0000-0ff1-ce00-000000000000", "00000003-0000-0ff1-ce00-000000000000"}]
+    ev = {"timeouts": timeouts, "appEnforcedRestrictionPolicies": ca}
+    ok_timeouts = [t for t in timeouts if t["seconds"] and t["seconds"] <= 10800]
+    if not timeouts:
+        return failed("Idle session timeout staat uit (geen activityBasedTimeoutPolicy)", expected=expected,
+                      actual=ev, evidence=ev)
+    if not ok_timeouts:
+        longest = max(timeouts, key=lambda t: t["seconds"] or 0)
+        return failed(f"Idle session timeout langer dan 3 uur ({longest['webSessionIdleTimeout']})", expected=expected,
+                      actual=ev, evidence=ev)
+    t = min(ok_timeouts, key=lambda t: t["seconds"])
+    if not ca_ok:
+        return failed(f"Idle session timeout {t['webSessionIdleTimeout']}, maar geen ingeschakeld CA-beleid met "
+                      "'app enforced restrictions' voor Office 365 / Exchange / SharePoint", expected=expected,
+                      actual=ev, evidence=ev)
+    return passed(f"Idle session timeout {t['webSessionIdleTimeout']}; CA-beleid: {', '.join(c['name'] for c in ca_ok)}",
+                  expected=expected, actual=ev, evidence=ev)
+
+
+def _timespan_seconds(value) -> int | None:
+    """'03:00:00' of '1.00:00:00' (dagen.uren:minuten:seconden) naar seconden."""
+    m = re.fullmatch(r"(?:(\d+)\.)?(\d+):(\d+):(\d+)", str(value or "").strip())
+    if not m:
+        return None
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    return ((d * 24 + h) * 60 + mi) * 60 + se
+
+
+def _idle_from_sharepoint(raw, expected):
     idle = raw.get("graph.sharepointSettings").get("idleSessionSignOut") or {}
     ev = {"idleSessionSignOut": idle}
-    expected = "Idle session timeout ingeschakeld, maximaal 3 uur (10800 s)"
     secs = idle.get("signOutAfterInSeconds") or 0
     if idle.get("isEnabled") and 0 < secs <= 10800:
         return passed(f"Idle session timeout na {secs // 60} minuten (controleer ook het bijbehorende CA-beleid)",

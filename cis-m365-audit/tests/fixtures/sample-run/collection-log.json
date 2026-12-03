@@ -22,6 +22,13 @@
       "durationMs": 120
     },
     {
+      "dataset": "graph.activityBasedTimeoutPolicies",
+      "source": "GET /v1.0/policies/activityBasedTimeoutPolicies",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
       "dataset": "graph.conditionalAccessPolicies",
       "source": "GET /v1.0/identity/conditionalAccess/policies",
       "success": true,

@@ -162,12 +162,12 @@ controls:
     profile: E3
     automated: true
     impact: Laag
-    datasets: [graph.sharepointSettings]
+    datasets: [graph.activityBasedTimeoutPolicies, graph.conditionalAccessPolicies]
     rationale_nl: >-
       Voorkomt dat achtergelaten sessies op gedeelde of onbeheerde apparaten worden misbruikt.
     remediation_nl: >-
       Zet in het M365 admin center > Instellingen > Beveiliging en privacy de 'Idle session timeout' op 3
-      uur of korter.
+      uur of korter, en maak een CA-beleid voor Office 365 met sessiebeheer 'Use app enforced restrictions'.
 
   - id: "1.3.3"
     title: "Ensure 'External sharing' of calendars is not available"
