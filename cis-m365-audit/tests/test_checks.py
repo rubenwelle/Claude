@@ -262,3 +262,14 @@ def test_nested_powershell_array_is_unwrapped(tmp_path):
 def test_invitations_wrong_legacy_policy_is_manual(tmp_path):
     data = {"id": ["a", "b"], "definition": {"OnPremAuthenticationFlowPolicy": {"Version": 2}}}
     assert REGISTRY["5.1.6.1"](make_raw(tmp_path, graph__b2bManagementPolicy=data)).status == "MANUAL"
+
+
+@pytest.mark.parametrize("sms,voice,email,status", [
+    ("disabled", "disabled", "enabled", "PASS"),   # e-mail telt hier niet mee (aparte control 5.2.3.7)
+    ("enabled", "disabled", "disabled", "FAIL"),
+    ("disabled", "enabled", "disabled", "FAIL"),
+])
+def test_weak_methods_only_sms_and_voice(tmp_path, sms, voice, email, status):
+    pol = {"authenticationMethodConfigurations": [{"id": "Sms", "state": sms}, {"id": "Voice", "state": voice},
+                                                  {"id": "Email", "state": email}]}
+    assert REGISTRY["5.2.3.5"](make_raw(tmp_path, graph__authenticationMethodsPolicy=pol)).status == status

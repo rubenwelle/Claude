@@ -243,9 +243,10 @@ def _method_states(raw):
 @check("5.2.3.5")
 def weak_methods_disabled(raw):
     _, states = _method_states(raw)
-    rows = {m: states.get(m, "niet gevonden") for m in ("sms", "voice", "email")}
+    # Alleen sms en spraak; e-mail-OTP heeft een eigen control (5.2.3.7)
+    rows = {m: states.get(m, "niet gevonden") for m in ("sms", "voice")}
     bad = [m for m, s in rows.items() if s == "enabled"]
-    expected = "Sms, spraakoproep en e-mail-OTP uitgeschakeld"
+    expected = "Sms en spraakoproep uitgeschakeld"
     if bad:
         return failed(f"Zwakke methoden ingeschakeld: {', '.join(bad)}", expected=expected, actual=rows, evidence={"methods": rows})
     return passed("Zwakke verificatiemethoden zijn uitgeschakeld", expected=expected, actual=rows, evidence={"methods": rows})
