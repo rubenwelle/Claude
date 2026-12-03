@@ -283,13 +283,13 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
 def _house_chapters(items: list[dict], text: str | None):
     """Bevindingen per hoofdstuk: uit de bevindingen zelf, of uit een (bijgewerkt) conceptrapport in .txt."""
     from .textreport import chapters
-    from .wordreport import CHAPTER_TITLES, Chapter, chapter_impact, finding_refs, parse_text_report
+    from .wordreport import Chapter, chapter_impact, finding_refs, parse_text_report
 
     risk = {i["id"]: (i["finalRisk"] if i.get("finalRisk") in ("Hoog", "Midden", "Laag") else i["impact"]) for i in items}
     if text:
         _, out = parse_text_report(text, risk)
     else:
-        out = [Chapter(number=c["section"], title=CHAPTER_TITLES.get(c["section"], c["sectionName"]), intro=c["intro"],
+        out = [Chapter(number=c["section"], title=c["title"], intro=c["intro"],
                        cis_lines=c["cis"], risk=c["risk"], advice=c["advice"], impact=chapter_impact(c["ids"], risk),
                        control_ids=c["ids"]) for c in chapters(items)]
     finding_refs(out)
