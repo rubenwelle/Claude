@@ -73,7 +73,7 @@ def test_expected_statuses(run):
     assert s["5.3.1"] == "PASS" and s["5.3.4"] == "PASS" and s["5.3.5"] == "FAIL"
     assert s["5.1.8.1"] == "NOT_APPLICABLE"   # geen hybride identiteit
     assert s["7.2.4"] == "FAIL" and s["7.2.9"] == "PASS" and s["7.3.4"] == "FAIL"
-    assert s["9.1.4"] == "ERROR"     # Fabric niet ingeschakeld voor deze klant
+    assert s["9.1.4"] == "MANUAL"    # Fabric niet ingeschakeld voor deze klant: handmatig
 
 
 def test_evidence_files_and_hashes(run):

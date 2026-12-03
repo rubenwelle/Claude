@@ -64,13 +64,6 @@
       "durationMs": 120
     },
     {
-      "dataset": "graph.organizationBranding",
-      "source": "GET /v1.0/organization/{id}/branding",
-      "success": true,
-      "startedAt": "2026-11-23T09:00:00+00:00",
-      "durationMs": 120
-    },
-    {
       "dataset": "graph.b2bManagementPolicy",
       "source": "GET /beta/legacy/policies (B2BManagementPolicy)",
       "success": true,

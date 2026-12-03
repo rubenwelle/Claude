@@ -23,13 +23,17 @@ mailbox_audit_actions:
                SoftDelete, Update, UpdateCalendarDelegation, UpdateFolderPermissions, UpdateInboxRules]
 
 # Drempelwaarden
-max_devices_per_user: 10            # 5.1.4.2
+max_devices_per_user: 20            # 5.1.4.2 (CIS: 20 of minder)
 max_app_secret_lifetime_days: 180   # 5.1.5.4
 max_app_cert_lifetime_days: 180     # 5.1.5.6
 lockout_threshold_max: 10           # 5.2.3.8
 lockout_duration_min_seconds: 60    # 5.2.3.9
 guest_expiration_max_days: 30       # 7.2.9
 email_attestation_max_days: 15      # 7.2.10
+outbound_limits:                    # 2.1.15 (CIS: deze waarden of strenger)
+  RecipientLimitExternalPerHour: 500
+  RecipientLimitInternalPerHour: 1000
+  RecipientLimitPerDay: 1000
 max_permanent_global_admins: 2      # 5.3.1 (break-glass-accounts mogen permanent zijn)
 
 # 9.1.x Fabric-tenantinstellingen: titel zoals in de Fabric-portal en wat de norm is.

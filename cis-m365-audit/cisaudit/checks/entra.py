@@ -21,6 +21,19 @@ ADMIN_ROLES = {
     "b0f54661-2d74-4c50-afa3-1ec803f12efe": "Billing Administrator",
 }
 
+# De 15 rollen die CIS (5.2.2.1, 5.2.2.4, 5.2.2.5) minimaal in het beheerdersbeleid verwacht
+CIS_ADMIN_ROLES = {
+    **ADMIN_ROLES,
+    "f2ef992c-3afb-46b9-b7cf-a126ee74c451": "Global Reader",
+    "966707d0-3269-4727-9be2-8c3a10f19b9d": "Password Administrator",
+}
+
+
+def covered_admin_roles(p):
+    """Welke CIS-beheerrollen een CA-beleid dekt (alle gebruikers = alle rollen)."""
+    roles = set(CIS_ADMIN_ROLES) if _all_users(p) else set(_cond(p, "users", "includeRoles"))
+    return (roles - set(_cond(p, "users", "excludeRoles"))) & set(CIS_ADMIN_ROLES)
+
 
 # ------------------------------------------------------------- helpers Conditional Access
 def _enabled(p):
@@ -91,14 +104,11 @@ def mfa_admin_roles(raw):
     covered = set()
     used = []
     for p in pols:
-        roles = set(_cond(p, "users", "includeRoles"))
-        if _all_users(p):
-            roles = set(ADMIN_ROLES)
-        roles -= set(_cond(p, "users", "excludeRoles"))
-        if roles & set(ADMIN_ROLES):
+        roles = covered_admin_roles(p)
+        if roles:
             covered |= roles
             used.append(_summary(p))
-    missing = sorted(ADMIN_ROLES[r] for r in set(ADMIN_ROLES) - covered)
+    missing = sorted(CIS_ADMIN_ROLES[r] for r in set(CIS_ADMIN_ROLES) - covered)
     expected = "Ingeschakeld CA-beleid met MFA voor alle cloud-apps dat alle bevoorrechte rollen dekt"
     ev = {"matchingPolicies": used, "uncoveredRoles": missing}
     if missing:
@@ -243,9 +253,10 @@ def _method_states(raw):
 @check("5.2.3.5")
 def weak_methods_disabled(raw):
     _, states = _method_states(raw)
-    rows = {m: states.get(m, "niet gevonden") for m in ("sms", "voice", "email")}
+    # Alleen sms en spraak; e-mail-OTP heeft een eigen control (5.2.3.7)
+    rows = {m: states.get(m, "niet gevonden") for m in ("sms", "voice")}
     bad = [m for m, s in rows.items() if s == "enabled"]
-    expected = "Sms, spraakoproep en e-mail-OTP uitgeschakeld"
+    expected = "Sms en spraakoproep uitgeschakeld"
     if bad:
         return failed(f"Zwakke methoden ingeschakeld: {', '.join(bad)}", expected=expected, actual=rows, evidence={"methods": rows})
     return passed("Zwakke verificatiemethoden zijn uitgeschakeld", expected=expected, actual=rows, evidence={"methods": rows})
@@ -530,22 +541,7 @@ def lockout_duration(raw):
     return failed(f"Vergrendelingsduur slechts {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)
 
 
-# ------------------------------------------------------------- huisstijl, B2B, SSPR
-@check("5.1.2.5")
-def kmsi_hidden(raw):
-    b = raw.get("graph.organizationBranding") or {}
-    if b.get("notConfigured"):
-        return failed("Geen eigen huisstijl ingesteld: 'Aangemeld blijven' wordt getoond (standaard)",
-                      expected="loginPageTextVisibilitySettings.hideKeepMeSignedIn = true", actual="geen huisstijl",
-                      evidence={"branding": "niet geconfigureerd"})
-    val = (b.get("loginPageTextVisibilitySettings") or {}).get("hideKeepMeSignedIn")
-    ev = {"hideKeepMeSignedIn": val}
-    expected = "loginPageTextVisibilitySettings.hideKeepMeSignedIn = true"
-    if val is True:
-        return passed("De optie 'Aangemeld blijven' is verborgen", expected=expected, actual=val, evidence=ev)
-    return failed("De optie 'Aangemeld blijven' wordt getoond", expected=expected, actual=val, evidence=ev)
-
-
+# ------------------------------------------------------------- B2B, SSPR
 def _b2b_domains_policy(definition):
     if isinstance(definition, str):
         definition = json.loads(definition)
@@ -563,7 +559,14 @@ def invitations_allowed_domains_only(raw):
         # Ongedocumenteerde bèta-API: lukt het ophalen niet, dan handmatig beoordelen i.p.v. een fout
         return CheckResult(MANUAL, f"Handmatig beoordelen: B2B-domeinbeleid niet op te halen ({e.reason})",
                            expected="Zie instructie")
-    dom = _b2b_domains_policy((data or {}).get("definition"))
+    definition = (data or {}).get("definition")
+    if isinstance(definition, str):
+        definition = json.loads(definition)
+    if not isinstance(definition, dict) or "B2BManagementPolicy" not in definition:
+        # Oudere collector pakte soms een ander legacy-beleid
+        return CheckResult(MANUAL, "Handmatig beoordelen: B2BManagementPolicy niet in de opgehaalde gegevens",
+                           expected="Zie instructie")
+    dom = _b2b_domains_policy(definition)
     allowed = [d for d in (dom.get("AllowedDomains") or []) if d]
     ev = {"InvitationsAllowedAndBlockedDomainsPolicy": dom}
     expected = "Uitnodigingen alleen naar opgegeven domeinen (AllowedDomains gevuld)"
@@ -585,6 +588,6 @@ def sspr_all_users(raw):
         return failed("Geen gebruikers gevonden in de registratiegegevens", expected=expected, actual=None, evidence=ev)
     if not without:
         return passed(f"SSPR staat aan voor alle {len(users)} gebruikers", expected=expected, actual="alle", evidence=ev)
-    scope = "bereik lijkt 'Geen'" if len(without) == len(users) else "bereik lijkt 'Geselecteerd'"
+    scope = "bereik is 'Geen' of 'Geselecteerd'; beheerders vallen altijd onder SSPR"
     return failed(f"SSPR staat niet aan voor alle gebruikers: {len(without)} van {len(users)} zonder ({scope})",
                   expected=expected, actual=f"{len(users) - len(without)}/{len(users)}", evidence=ev)

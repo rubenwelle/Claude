@@ -28,7 +28,8 @@ class RawData:
         for entry in (collection_log or {}).get("datasets", []):
             if not entry.get("success", False):
                 self._errors[entry["dataset"]] = entry.get("error", "onbekende fout")
-                if entry.get("skipped"):
+                # Oudere collectors markeerden 'Fabric niet ingeschakeld' nog niet als overgeslagen
+                if entry.get("skipped") or "niet ingeschakeld voor deze klant" in str(entry.get("error", "")):
                     self._skipped.add(entry["dataset"])
 
     def path(self, name: str) -> Path:
@@ -53,7 +54,12 @@ class RawData:
         data = self.get(name)
         if data is None:
             return []
-        return data if isinstance(data, list) else [data]
+        if not isinstance(data, list):
+            return [data]
+        if len(data) == 1 and isinstance(data[0], list):
+            # Oudere collector: een PowerShell-array die nog eens in een array zat ([[...]])
+            return data[0]
+        return data
 
     def reset_access(self) -> None:
         self.accessed = []
