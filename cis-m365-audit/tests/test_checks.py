@@ -194,15 +194,6 @@ def test_third_party_storage(tmp_path, sps, status):
     assert REGISTRY["1.3.7"](make_raw(tmp_path, graph__thirdPartyStorage=sps)).status == status
 
 
-@pytest.mark.parametrize("branding,status", [
-    ({"loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": True}}, "PASS"),
-    ({"loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": False}}, "FAIL"),
-    ({"notConfigured": True}, "FAIL"),
-])
-def test_kmsi_hidden(tmp_path, branding, status):
-    assert REGISTRY["5.1.2.5"](make_raw(tmp_path, graph__organizationBranding=branding)).status == status
-
-
 def _b2b(dom):
     return {"id": "x", "definition": {"B2BManagementPolicy": {"InvitationsAllowedAndBlockedDomainsPolicy": dom}}}
 
@@ -259,3 +250,15 @@ def test_spo_checks_manual_when_both_missing(tmp_path):
                                            "error": "scope niet gevraagd"}]})
     ctl = next(c for c in load_catalog().controls if c.id == "7.2.1")
     assert _run_control(ctl, raw).status == "MANUAL"
+
+
+def test_nested_powershell_array_is_unwrapped(tmp_path):
+    """Zip van Sher (2026-12-03): graph.thirdPartyStorage als [[{...}]]."""
+    sp = [[{"appId": "c1f33bc0-bdb4-4248-ba9b-096807ddb43e", "displayName": "Office Online Third Party Storage",
+            "accountEnabled": False}]]
+    assert REGISTRY["1.3.7"](make_raw(tmp_path, graph__thirdPartyStorage=sp)).status == "PASS"
+
+
+def test_invitations_wrong_legacy_policy_is_manual(tmp_path):
+    data = {"id": ["a", "b"], "definition": {"OnPremAuthenticationFlowPolicy": {"Version": 2}}}
+    assert REGISTRY["5.1.6.1"](make_raw(tmp_path, graph__b2bManagementPolicy=data)).status == "MANUAL"

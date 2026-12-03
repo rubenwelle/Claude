@@ -91,8 +91,6 @@ datasets = {
         "idleSessionSignOut": {"isEnabled": True, "signOutAfterInSeconds": 3600, "warnAfterInSeconds": 3300}}),
     "graph.thirdPartyStorage": ("GET /v1.0/servicePrincipals?$filter=appId eq 'c1f33bc0-...'", [
         {"id": "sp1", "appId": "c1f33bc0-bdb4-4248-ba9b-096807ddb43e", "displayName": "Microsoft 365 on the web", "accountEnabled": False}]),
-    "graph.organizationBranding": ("GET /v1.0/organization/{id}/branding", {
-        "loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": False}}),
     "graph.b2bManagementPolicy": ("GET /beta/legacy/policies (B2BManagementPolicy)", {
         "id": "b2b1", "definition": {"B2BManagementPolicy": {"InvitationsAllowedAndBlockedDomainsPolicy": {"AllowedDomains": ["partner.nl"]}}}}),
     "graph.subscribedSkus": ("GET /v1.0/subscribedSkus", [

@@ -806,9 +806,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: true
+    automated: false
     impact: Laag
-    datasets: [graph.organizationBranding]
+    datasets: []
     rationale_nl: >-
       Persistente sessies op gedeelde apparaten vormen een risico.
     remediation_nl: >-

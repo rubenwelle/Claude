@@ -530,22 +530,7 @@ def lockout_duration(raw):
     return failed(f"Vergrendelingsduur slechts {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)
 
 
-# ------------------------------------------------------------- huisstijl, B2B, SSPR
-@check("5.1.2.5")
-def kmsi_hidden(raw):
-    b = raw.get("graph.organizationBranding") or {}
-    if b.get("notConfigured"):
-        return failed("Geen eigen huisstijl ingesteld: 'Aangemeld blijven' wordt getoond (standaard)",
-                      expected="loginPageTextVisibilitySettings.hideKeepMeSignedIn = true", actual="geen huisstijl",
-                      evidence={"branding": "niet geconfigureerd"})
-    val = (b.get("loginPageTextVisibilitySettings") or {}).get("hideKeepMeSignedIn")
-    ev = {"hideKeepMeSignedIn": val}
-    expected = "loginPageTextVisibilitySettings.hideKeepMeSignedIn = true"
-    if val is True:
-        return passed("De optie 'Aangemeld blijven' is verborgen", expected=expected, actual=val, evidence=ev)
-    return failed("De optie 'Aangemeld blijven' wordt getoond", expected=expected, actual=val, evidence=ev)
-
-
+# ------------------------------------------------------------- B2B, SSPR
 def _b2b_domains_policy(definition):
     if isinstance(definition, str):
         definition = json.loads(definition)
@@ -563,7 +548,14 @@ def invitations_allowed_domains_only(raw):
         # Ongedocumenteerde bèta-API: lukt het ophalen niet, dan handmatig beoordelen i.p.v. een fout
         return CheckResult(MANUAL, f"Handmatig beoordelen: B2B-domeinbeleid niet op te halen ({e.reason})",
                            expected="Zie instructie")
-    dom = _b2b_domains_policy((data or {}).get("definition"))
+    definition = (data or {}).get("definition")
+    if isinstance(definition, str):
+        definition = json.loads(definition)
+    if not isinstance(definition, dict) or "B2BManagementPolicy" not in definition:
+        # Oudere collector pakte soms een ander legacy-beleid
+        return CheckResult(MANUAL, "Handmatig beoordelen: B2BManagementPolicy niet in de opgehaalde gegevens",
+                           expected="Zie instructie")
+    dom = _b2b_domains_policy(definition)
     allowed = [d for d in (dom.get("AllowedDomains") or []) if d]
     ev = {"InvitationsAllowedAndBlockedDomainsPolicy": dom}
     expected = "Uitnodigingen alleen naar opgegeven domeinen (AllowedDomains gevuld)"
@@ -585,6 +577,6 @@ def sspr_all_users(raw):
         return failed("Geen gebruikers gevonden in de registratiegegevens", expected=expected, actual=None, evidence=ev)
     if not without:
         return passed(f"SSPR staat aan voor alle {len(users)} gebruikers", expected=expected, actual="alle", evidence=ev)
-    scope = "bereik lijkt 'Geen'" if len(without) == len(users) else "bereik lijkt 'Geselecteerd'"
+    scope = "bereik is 'Geen' of 'Geselecteerd'; beheerders vallen altijd onder SSPR"
     return failed(f"SSPR staat niet aan voor alle gebruikers: {len(without)} van {len(users)} zonder ({scope})",
                   expected=expected, actual=f"{len(users) - len(without)}/{len(users)}", evidence=ev)

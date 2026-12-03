@@ -283,31 +283,31 @@ Save-Dataset 'graph.securityDefaults' 'GET /v1.0/policies/identitySecurityDefaul
     Invoke-Graph '/v1.0/policies/identitySecurityDefaultsEnforcementPolicy' -Single
 }
 Save-Dataset 'graph.subscribedSkus' 'GET /v1.0/subscribedSkus' {
-    Invoke-Graph '/v1.0/subscribedSkus' | Select-Object skuId, skuPartNumber, capabilityStatus, consumedUnits
+    # Invoke-Graph geeft de lijst als één object terug: eerst in een variabele, anders krijgt Select-Object de hele array
+    $skus = Invoke-Graph '/v1.0/subscribedSkus'
+    , @($skus | Select-Object skuId, skuPartNumber, capabilityStatus, consumedUnits)
 }
 Save-Dataset 'graph.groups' 'GET /v1.0/groups (Microsoft 365-groepen)' {
     Invoke-Graph "/v1.0/groups?`$filter=groupTypes/any(c:c eq 'Unified')&`$select=id,displayName,visibility,createdDateTime&`$top=999"
 }
 Save-Dataset 'graph.thirdPartyStorage' 'GET /v1.0/servicePrincipals (appId c1f33bc0-..., Microsoft 365 on the web: opslag bij derden)' {
     # 1.3.7: de instelling in het admin center zet deze service principal aan/uit; ontbreekt hij, dan staat de optie aan
-    , @(Invoke-Graph "/v1.0/servicePrincipals?`$filter=appId eq 'c1f33bc0-bdb4-4248-ba9b-096807ddb43e'&`$select=id,appId,displayName,accountEnabled")
-}
-Save-Dataset 'graph.organizationBranding' 'GET /v1.0/organization/{id}/branding' {
-    # 5.1.2.5 'Show keep user signed in'; zonder eigen huisstijl geeft Graph 404 = standaardinstelling (optie zichtbaar)
-    $orgId = (Invoke-Graph '/v1.0/organization' | Select-Object -First 1).id
-    try {
-        Invoke-Graph "/v1.0/organization/$orgId/branding" -Single
-    } catch {
-        if ("$_" -match 'NotFound|404') { [ordered]@{ notConfigured = $true } } else { throw }
-    }
+    Invoke-Graph "/v1.0/servicePrincipals?`$filter=appId eq 'c1f33bc0-bdb4-4248-ba9b-096807ddb43e'&`$select=id,appId,displayName,accountEnabled"
 }
 Save-Dataset 'graph.b2bManagementPolicy' 'GET /beta/legacy/policies (B2BManagementPolicy)' {
     # 5.1.6.1 toegestane/geblokkeerde domeinen voor gastuitnodigingen; geen gedocumenteerde API, alleen deze bèta-route
-    $p = Invoke-Graph '/beta/legacy/policies' | Where-Object { $_.type -eq 'B2BManagementPolicy' -or $_.displayName -eq 'B2BManagementPolicy' } |
-        Select-Object -First 1
-    if (-not $p) { throw 'B2BManagementPolicy niet gevonden in /beta/legacy/policies' }
-    $def = @($p.definition)[0]
-    [ordered]@{ id = $p.id; definition = if ($def -is [string]) { $def | ConvertFrom-Json } else { $def } }
+    $policies = Invoke-Graph '/beta/legacy/policies'
+    $found = $null
+    foreach ($p in $policies) {
+        foreach ($d in @($p.definition)) {
+            $obj = if ($d -is [string]) { $d | ConvertFrom-Json } else { $d }
+            if ($obj.PSObject.Properties.Name -contains 'B2BManagementPolicy') { $found = [ordered]@{ id = $p.id; definition = $obj } }
+        }
+    }
+    if (-not $found) {
+        throw "B2BManagementPolicy niet gevonden in /beta/legacy/policies (wel: $((@($policies) | ForEach-Object { $_.displayName }) -join ', '))"
+    }
+    $found
 }
 Save-Dataset 'graph.adminConsentRequestPolicy' 'GET /v1.0/policies/adminConsentRequestPolicy' {
     Invoke-Graph '/v1.0/policies/adminConsentRequestPolicy' -Single
@@ -316,7 +316,8 @@ Save-Dataset 'graph.authenticationMethodsPolicy' 'GET /beta/policies/authenticat
     Invoke-Graph '/beta/policies/authenticationMethodsPolicy' -Single
 }
 Save-Dataset 'graph.directorySettings' 'GET /v1.0/groupSettings (o.a. Password Rule Settings, Group.Unified)' {
-    , @(Invoke-Graph '/v1.0/groupSettings' | ForEach-Object {
+    $groupSettings = Invoke-Graph '/v1.0/groupSettings'
+    , @($groupSettings | ForEach-Object {
         $vals = [ordered]@{}
         foreach ($v in $_.values) { $vals[$v.name] = $v.value }
         [ordered]@{ displayName = $_.displayName; templateId = $_.templateId; values = $vals }
@@ -724,7 +725,7 @@ if ($cfg.fabric -and $isInteractive) {
         (Invoke-RestMethod -Uri 'https://api.fabric.microsoft.com/v1/admin/tenantsettings' -Headers @{ Authorization = "Bearer $token" }).tenantSettings
     }
 } else {
-    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false
+    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false; skipped = $true
         error = 'Fabric niet ingeschakeld voor deze klant (fabric = false in de tenantconfiguratie)' })
 }
 
