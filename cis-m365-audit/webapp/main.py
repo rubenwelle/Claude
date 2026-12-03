@@ -529,19 +529,33 @@ def review_accept(aid: int, csrf: str = Form(""), sess=Depends(current), db=Depe
 
 
 @app.post("/audits/{aid}/report")
-def report_make(request: Request, aid: int, final: str = Form(""), csrf: str = Form(""),
-                sess=Depends(current), db=Depends(get_db)):
+async def report_make(request: Request, aid: int, final: str = Form(""), kind: str = Form("txt"),
+                      documentcode: str = Form(""), tekst: UploadFile | None = File(None), csrf: str = Form(""),
+                      sess=Depends(current), db=Depends(get_db)):
+    """kind=txt: conceptrapport als tekst. kind=word (of final): rapport in het eigen Word-sjabloon, optioneel met
+    een bijgewerkt conceptrapport (.txt) als bron voor de bevindingen."""
     check_csrf(sess, csrf)
     a = _audit(db, aid)
     sync_review_file(a)
-    if not final:
-        # conceptrapport: platte tekst per hoofdstuk met alleen de afwijkingen
+    if not final and kind != "word":
         out = build_text_report(Path(a.run_dir))
         log_action(db, who(sess), "report.draft", out.name, a.customer_id)
         db.commit()
         return RedirectResponse(f"/audits/{a.id}/files/report/{out.name}", status_code=303)
+    text = None
+    if tekst is not None and tekst.filename:
+        raw = await tekst.read()
+        if len(raw) > 1_000_000:
+            raise HTTPException(400, "Tekstbestand is te groot")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", errors="replace")
+        if "Risico:" not in text:
+            raise HTTPException(400, "Dit is geen conceptrapport (.txt) van de tool: 'Risico:' ontbreekt")
     try:
-        res = build_report(Path(a.run_dir), final=bool(final))
+        res = build_report(Path(a.run_dir), final=bool(final), author=who(sess),
+                           doc_code=documentcode.strip() or None, text=text)
     except ReportNotFinal as ex:
         raise HTTPException(409, f"Geen definitief rapport: {ex}")
     if final:

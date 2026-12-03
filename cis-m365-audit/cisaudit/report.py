@@ -281,7 +281,29 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
     wb.save(out)
 
 
-def build_report(run_dir: Path, final: bool = False, template: Path | None = None, screenshots: bool = True) -> dict:
+def _house_chapters(items: list[dict], text: str | None):
+    """Bevindingen per hoofdstuk: uit de bevindingen zelf, of uit een (bijgewerkt) conceptrapport in .txt."""
+    from .textreport import chapters
+    from .wordreport import CHAPTER_TITLES, Chapter, chapter_impact, finding_refs, parse_text_report
+
+    risk = {i["id"]: (i["finalRisk"] if i.get("finalRisk") in ("Hoog", "Midden", "Laag") else i["impact"]) for i in items}
+    if text:
+        _, out = parse_text_report(text, risk)
+    else:
+        out = [Chapter(number=c["section"], title=CHAPTER_TITLES.get(c["section"], c["sectionName"]), intro=c["intro"],
+                       cis_lines=c["cis"], risk=c["risk"], advice=c["advice"], impact=chapter_impact(c["ids"], risk),
+                       control_ids=c["ids"]) for c in chapters(items)]
+    finding_refs(out)
+    return out
+
+
+def build_report(run_dir: Path, final: bool = False, template: Path | None = None, screenshots: bool = True,
+                 house: bool = True, author: str | None = None, doc_code: str | None = None,
+                 text: str | None = None) -> dict:
+    """house=True (standaard): rapport in het eigen sjabloon (templates/rapport-template.docx), met per hoofdstuk
+    één bevinding. text = optioneel een bijgewerkt conceptrapport (.txt) als bron voor de bevindingen."""
+    from .wordreport import DEFAULT_TEMPLATE, build_template_report, date_nl, document_code
+
     run_dir = Path(run_dir)
     doc_findings, items, unreviewed = merged_findings(run_dir)
     if final and unreviewed:
@@ -293,7 +315,26 @@ def build_report(run_dir: Path, final: bool = False, template: Path | None = Non
     suffix = "" if not unreviewed else "_CONCEPT"
     word = run_dir / "report" / f"{base}{suffix}.docx"
     excel = run_dir / "report" / f"{base}{suffix}_bijlage.xlsx"
-    build_word(run_dir, word, doc_findings, items, unreviewed, template, screenshots)
+    house_template = template if (house and template) else DEFAULT_TEMPLATE
+    if house and house_template.exists():
+        try:
+            collected = datetime.fromisoformat((run.get("finishedAt") or run.get("startedAt") or "").replace("Z", "+00:00"))
+        except ValueError:
+            collected = None
+        today = datetime.now()
+        reviewers = sorted({i["reviewer"] for i in items if i.get("reviewer")})
+        values = {
+            "klant": run.get("customer") or "",
+            "startdatum": date_nl(collected or today),
+            "rapportdatum": date_nl(today),
+            "auteur": author or (", ".join(reviewers) if reviewers else run.get("operator") or ""),
+            "documentcode": doc_code or document_code(run.get("customer") or "", today),
+            "bijlage": excel.name,
+            "systeem": f"Microsoft 365 tenant {run.get('tenantDomain') or ''}".strip(),
+        }
+        build_template_report(word, _house_chapters(items, text), values, house_template)
+    else:
+        build_word(run_dir, word, doc_findings, items, unreviewed, template, screenshots)
     build_excel(excel, doc_findings, items)
     return {"word": word, "excel": excel, "draft": bool(unreviewed), "unreviewed": unreviewed,
             "manifestSha256": sha256_file(run_dir / "manifest.json")}

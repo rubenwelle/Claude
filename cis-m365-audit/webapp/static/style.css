@@ -86,3 +86,7 @@ img.evidence-shot { display: block; max-width: 100%; margin: 8px 0; border-radiu
 details.upload { margin: 8px 0 14px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 8px; }
 details.upload > summary { cursor: pointer; font-weight: 600; }
 details.upload input[type=file] { margin-right: 8px; }
+details.inline { display: inline-block; position: relative; }
+details.inline > summary { list-style: none; cursor: pointer; display: inline-block; }
+details.inline > summary::-webkit-details-marker { display: none; }
+details.inline > form.card { position: absolute; right: 0; z-index: 10; min-width: 320px; display: flex; flex-direction: column; gap: 8px; padding: 12px; }

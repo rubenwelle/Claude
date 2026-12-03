@@ -121,10 +121,11 @@ def test_draft_report_until_reviewed(run):
     assert set(rv["items"]) == {"1.1.1", "1.1.3"}
     with pytest.raises(ReportNotFinal):
         build_report(run, final=True)
-    res = build_report(run)
+    res = build_report(run, house=False)
     assert res["draft"] and "_CONCEPT" in res["word"].name
     text = "\n".join(p.text for p in Document(res["word"]).paragraphs)
     assert "CONCEPT" in text
+    assert "_CONCEPT" in build_report(run)["word"].name
 
 
 def test_full_flow_final_report(run):
@@ -132,7 +133,7 @@ def test_full_flow_final_report(run):
     _fill_review(xlsx)
     rv = import_review(run)
     assert rv["unreviewed"] == []
-    res = build_report(run, final=True)
+    res = build_report(run, final=True, house=False)
     assert not res["draft"]
     d = Document(res["word"])
     body = "\n".join(p.text for p in d.paragraphs)
@@ -196,10 +197,10 @@ def test_evidence_screenshots(run):
 
 
 def test_report_contains_screenshots(run):
-    res = build_report(run)
+    res = build_report(run, house=False)
     assert len(Document(res["word"]).inline_shapes) == sum(
         1 for f in json.loads((run / "results" / "findings.json").read_text())["findings"] if f["evidenceImage"])
-    assert len(Document(build_report(run, screenshots=False)["word"]).inline_shapes) == 0
+    assert len(Document(build_report(run, screenshots=False, house=False)["word"]).inline_shapes) == 0
     ws = load_workbook(res["excel"])["Controls"]
     links = [c.hyperlink.target for c in ws["Q"][1:] if c.hyperlink]
     assert "../evidence/6.2.1.png" in links
@@ -235,3 +236,24 @@ def test_skipped_dataset_is_manual_not_error(tmp_path):
     by_id = {f["id"]: f for f in doc["findings"]}
     assert by_id["7.2.1"]["status"] == "MANUAL" and "scope niet gevraagd" in by_id["7.2.1"]["summary"]
     assert by_id["5.3.2"]["status"] == "ERROR"
+
+
+def _all_text(d):
+    from docx.oxml.ns import qn
+    return "\n".join(t.text or "" for part in d.part.package.iter_parts() if hasattr(part, "_element")
+                     for t in part._element.iter(qn("w:t")))
+
+
+def test_house_template_report(run):
+    from cisaudit.textreport import build_text_report
+    res = build_report(run, author="A. Auditor", doc_code="CON_M365_Q4_2026")
+    d = Document(res["word"])
+    text = _all_text(d)
+    assert "{{" not in text
+    assert "Contoso" in text and "A. Auditor" in text and "CON_M365_Q4_2026" in text and res["excel"].name in text
+    assert "RT-001" in text and "Risico:" in text and "Aanbeveling:" in text and "[INSERT POC]" in text
+    assert "CIS 1.1.1 Ensure Administrative accounts are cloud-only" in text
+    # bevindingen uit een met de hand bijgewerkt conceptrapport
+    txt = build_text_report(run).read_text(encoding="utf-8").replace("Customer Lockbox staat uit.", "Lockbox: handmatig aangepast.")
+    text2 = _all_text(Document(build_report(run, text=txt)["word"]))
+    assert "Lockbox: handmatig aangepast." in text2 and "{{" not in text2

@@ -737,6 +737,25 @@ def _date_nl(iso: str | None) -> str:
         return iso or "onbekend"
 
 
+def chapters(items: list[dict]) -> list[dict]:
+    """Per hoofdstuk met afwijkingen: nummer, naam, inleiding, CIS-regels, risico, aanbeveling en control-id's."""
+    devs = [i for i in items if is_deviation(i)]
+    out = []
+    for sid in sorted({i["section"] for i in devs}, key=lambda s: int(s)):
+        sub = sorted([i for i in devs if i["section"] == sid], key=lambda i: _key(i["id"]))
+        name, intro, consequences = CHAPTERS.get(sid, ((sub[0].get("sectionName") or sid).upper(), "", []))
+        ids = {i["id"] for i in sub}
+        risk = " ".join(observation(i) for i in sub)
+        conseq = [s for group, s in consequences if group & ids]
+        if conseq:
+            risk += " " + " ".join(conseq)
+        out.append({"section": sid, "name": name, "sectionName": sub[0].get("sectionName") or name, "intro": intro,
+                    "cis": [f"CIS {i['id']} {i['title']}" for i in sub], "risk": risk,
+                    "advice": " ".join(dict.fromkeys(advice(i["id"]) for i in sub)),
+                    "ids": [i["id"] for i in sub], "impacts": [i.get("impact") for i in sub]})
+    return out
+
+
 def build_text(doc: dict, items: list[dict]) -> str:
     run = doc.get("run") or {}
     customer = run.get("customer") or "onbekend"
@@ -747,23 +766,16 @@ def build_text(doc: dict, items: list[dict]) -> str:
         f"Datum dataverzameling: {_date_nl(run.get('finishedAt') or run.get('startedAt'))}",
         "Scope: alleen instellingen die niet voldoen",
     ]
-    devs = [i for i in items if is_deviation(i)]
-    if not devs:
+    chs = chapters(items)
+    if not chs:
         lines += ["", "", "Er zijn geen instellingen gevonden die niet voldoen."]
-    for sid in sorted({i["section"] for i in devs}, key=lambda s: int(s)):
-        sub = sorted([i for i in devs if i["section"] == sid], key=lambda i: _key(i["id"]))
-        name, intro, consequences = CHAPTERS.get(sid, ((sub[0].get("sectionName") or sid).upper(), "", []))
-        ids = {i["id"] for i in sub}
-        risk = " ".join(observation(i) for i in sub)
-        conseq = [s for group, s in consequences if group & ids]
-        if conseq:
-            risk += " " + " ".join(conseq)
-        lines += ["", "", f"{sid} {name}", "", "Beschrijving:"]
-        if intro:
-            lines.append(intro)
+    for c in chs:
+        lines += ["", "", f"{c['section']} {c['name']}", "", "Beschrijving:"]
+        if c["intro"]:
+            lines.append(c["intro"])
         lines.append("")
-        lines += [f"CIS {i['id']} {i['title']}" for i in sub]
-        lines += ["", "Risico:", risk, "", "Aanbeveling:", " ".join(dict.fromkeys(advice(i["id"]) for i in sub))]
+        lines += c["cis"]
+        lines += ["", "Risico:", c["risk"], "", "Aanbeveling:", c["advice"]]
     return "\n".join(lines) + "\n"
 
 

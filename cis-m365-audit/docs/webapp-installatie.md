@@ -115,8 +115,9 @@ Sessies verlopen na `CIS_SESSION_HOURS` uur. Alle aanmeldingen en acties staan i
    control het bewijs. Vul per control het eindoordeel in; *Voorstel overnemen* doet dat in één keer
    voor alle controls die automatisch voldoen of n.v.t. zijn, op naam van de auditor.
 7. **Conceptrapport (.txt)** kan altijd: een tekstbestand met per hoofdstuk een beschrijving, de controls die
-   niet voldoen, één risico en één aanbeveling (zie hieronder). **Definitief rapport** (Word + Excel) pas als
-   alles beoordeeld is. Daarna is de beoordeling vergrendeld.
+   niet voldoen, één risico en één aanbeveling (zie hieronder). Onder **Rapport (Word)** maak je het rapport in
+   het eigen sjabloon, eventueel met een bijgewerkte versie van dat tekstbestand als bron voor de bevindingen.
+   **Definitief rapport** kan pas als alles beoordeeld is; daarna is de beoordeling vergrendeld.
 8. Na de audit: de klant verwijdert de enterprise app *CIS Audit*; markeer dat op de klantpagina.
 
 ### Conceptrapport (.txt)
@@ -133,6 +134,19 @@ Welke controls erin komen: het oordeel van de auditor gaat voor (*Voldoet niet* 
 ontbrekende gegevens zijn geen bevinding. Beoordeelt de auditor een handmatige control als *Voldoet niet*, dan
 wordt de toelichting van de auditor de waarneming. De teksten per control en per hoofdstuk staan in
 `cisaudit/textreport.py`. Een POC per hoofdstuk voegt het team zelf toe.
+
+### Word-rapport in het eigen sjabloon
+
+Het sjabloon is `templates/rapport-template.docx` (gemaakt van het Sher-rapport). Pas tekst, voorblad en opmaak
+gewoon in Word aan, maar laat de plaatshouders staan (`{{klant}}`, `{{startdatum}}`, `{{rapportdatum}}`,
+`{{auteur}}`, `{{documentcode}}`, `{{bijlage}}`, de tellingen `{{n.hoog}}` enz., de resultatenrij `{{r.…}}` en
+de bevinding `{{b.…}}`; zie `cisaudit/wordreport.py`). Na een wijziging: `docker compose up -d --build`.
+
+Automatisch gevuld: klant, datums, auteur (ingelogde gebruiker), documentcode, bijlage, telling per impact,
+resultatentabel en per hoofdstuk één bevinding (RT-001, RT-002 …) met Systeem en Samenvatting (Beschrijving,
+CIS-regels, Risico, Aanbeveling). De impact is een voorstel: de hoogste impact van de afwijkingen in dat
+hoofdstuk. Zelf invullen: CVSS-score, POC, conclusie en eindoordeel, distributielijst en technisch
+contactpersoon.
 
 ## 7. Back-up en onderhoud
 
