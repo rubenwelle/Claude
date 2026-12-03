@@ -4,6 +4,7 @@
     python -m cisaudit review-export <run-map>     beoordelingsbestand voor de auditor maken
     python -m cisaudit review-import <run-map>     ingevuld beoordelingsbestand inlezen
     python -m cisaudit report        <run-map>     Word-rapport + Excel-bijlage maken
+    python -m cisaudit concept       <run-map>     conceptrapport als tekst (per hoofdstuk, alleen afwijkingen)
     python -m cisaudit verify        <run-map>     integriteit van het bewijs controleren
     python -m cisaudit catalog                     overzicht van controls en checkdekking
 """
@@ -19,6 +20,7 @@ from .engine import evaluate_run
 from .evidence import verify_manifest
 from .report import ReportNotFinal, build_report
 from .review import export_review, import_review
+from .textreport import build_text_report
 
 
 def main(argv=None) -> int:
@@ -37,6 +39,7 @@ def main(argv=None) -> int:
     r.add_argument("--final", action="store_true", help="weiger als er nog controls onbeoordeeld zijn")
     r.add_argument("--template", type=Path, help="Word-sjabloon (.docx) met eigen huisstijl")
     r.add_argument("--no-screenshots", action="store_true", help="geen terminal-screenshots in het Word-rapport")
+    sub.add_parser("concept", help="conceptrapport als tekstbestand").add_argument("run_dir", type=Path)
     sub.add_parser("verify").add_argument("run_dir", type=Path)
     c = sub.add_parser("catalog")
     c.add_argument("--catalog", type=Path)
@@ -67,6 +70,8 @@ def main(argv=None) -> int:
         print(f"Rapport: {res['word']}\nBijlage: {res['excel']}")
         if res["draft"]:
             print(f"Let op: CONCEPT, {len(res['unreviewed'])} controls nog niet beoordeeld")
+    elif a.cmd == "concept":
+        print(f"Conceptrapport: {build_text_report(a.run_dir)}")
     elif a.cmd == "verify":
         problems = verify_manifest(a.run_dir)
         if problems:

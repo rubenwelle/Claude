@@ -19,6 +19,7 @@ from cisaudit.catalog import load_catalog
 from cisaudit.evidence import verify_manifest
 from cisaudit.model import IMPACTS, VERDICTS
 from cisaudit.report import ReportNotFinal, build_report
+from cisaudit.textreport import build_text_report
 from cisaudit.review import SUGGEST, merged_findings
 
 from . import entra
@@ -533,6 +534,12 @@ def report_make(request: Request, aid: int, final: str = Form(""), csrf: str = F
     check_csrf(sess, csrf)
     a = _audit(db, aid)
     sync_review_file(a)
+    if not final:
+        # conceptrapport: platte tekst per hoofdstuk met alleen de afwijkingen
+        out = build_text_report(Path(a.run_dir))
+        log_action(db, who(sess), "report.draft", out.name, a.customer_id)
+        db.commit()
+        return RedirectResponse(f"/audits/{a.id}/files/report/{out.name}", status_code=303)
     try:
         res = build_report(Path(a.run_dir), final=bool(final))
     except ReportNotFinal as ex:

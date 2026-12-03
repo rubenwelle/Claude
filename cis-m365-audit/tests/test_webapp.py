@@ -157,8 +157,9 @@ def test_full_flow(env):
     # definitief kan nog niet
     assert env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}).status_code == 409
     r = env.post(f"/audits/{aid}/report", data={"csrf": csrf}, follow_redirects=False)
-    assert "_CONCEPT.docx" in r.headers["location"]
-    assert env.get(r.headers["location"]).status_code == 200
+    assert r.headers["location"].endswith(".txt") and "Opzet-rapportage_" in r.headers["location"]
+    txt = env.get(r.headers["location"])
+    assert txt.status_code == 200 and "Risico:" in txt.text and "Aanbeveling:" in txt.text
 
     env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf})
     rv = json.loads(review_file.read_text())
