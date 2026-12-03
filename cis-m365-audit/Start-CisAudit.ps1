@@ -38,7 +38,8 @@ param(
     [switch] $SkipCompliance,
     [switch] $SkipSharePoint,
     [switch] $SkipPreflight,
-    [string] $CertificatePassword
+    [string] $CertificatePassword,
+    [int] $SectionTimeoutMinutes = 15
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'collector' 'CisAudit.Common.psm1') -Force
@@ -55,7 +56,7 @@ if ($Interactive) {
 }
 $collect = @{
     OutputRoot = $OutputRoot; SkipTeams = $SkipTeams; SkipExchange = $SkipExchange
-    SkipCompliance = $SkipCompliance; SkipSharePoint = $SkipSharePoint
+    SkipCompliance = $SkipCompliance; SkipSharePoint = $SkipSharePoint; SectionTimeoutMinutes = $SectionTimeoutMinutes
 }
 if ($PSCmdlet.ParameterSetName -eq 'Direct') { $collect.TenantDomain = $TenantDomain; $collect.Customer = $Customer }
 else { $collect.ConfigPath = $ConfigPath }
