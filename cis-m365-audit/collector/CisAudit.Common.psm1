@@ -109,9 +109,8 @@ function Get-CisRequiredPermissions {
 }
 
 function Get-CisGraphDelegatedScopes {
-    <# Gedelegeerde Graph-scopes voor de interactieve modus: dezelfde namen als de applicatierechten. #>
-    $graph = (Get-CisRequiredPermissions).resources | Where-Object { $_.appId -eq '00000003-0000-0000-c000-000000000000' }
-    @($graph.applicationPermissions | ForEach-Object { $_.value })
+    <# Gedelegeerde Graph-scopes voor de interactieve modus: exact de lijst interactive.graphScopes in setup/permissions.json. #>
+    @((Get-CisRequiredPermissions).interactive.graphScopes)
 }
 
 Export-ModuleMember -Function Get-CisAuditConfig, New-CisInteractiveConfig, Complete-CisAuditConfig, Get-CisGraphDelegatedScopes, Get-CisAuditCertificate, Get-CisAppToken, Get-CisTokenClaims, Get-CisRequiredPermissions
