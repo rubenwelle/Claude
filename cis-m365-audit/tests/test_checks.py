@@ -742,3 +742,31 @@ def test_pim_licence_unknown_keeps_behaviour(tmp_path, skus):
     with pytest.raises(MissingDataset):
         REGISTRY["5.3.4"](raw)
     assert "graph.subscribedSkus" not in raw.accessed
+
+
+# ------------------------------------------------------------- 9.1.x geen Fabric
+NO_SIGNUP = {"allowedToSignUpEmailBasedSubscriptions": False}
+
+
+def test_fabric_absent_is_not_applicable(tmp_path):
+    raw = make_raw(tmp_path, graph__authorizationPolicy=NO_SIGNUP,
+                   graph__subscribedSkus=[_sku("SPE_E3", ["AAD_PREMIUM", "EXCHANGE_S_ENTERPRISE"])])
+    r = REGISTRY["9.1.4"](raw)
+    assert r.status == "NOT_APPLICABLE" and "Geen Power BI- of Fabric-licentie" in r.summary
+    assert set(raw.accessed) == {"graph.subscribedSkus", "graph.authorizationPolicy"}
+
+
+@pytest.mark.parametrize("plans", [["BI_AZURE_P0"], ["BI_AZURE_P2"], ["POWER_BI_STANDARD"], ["PBI_PREMIUM_P1_ADDON"]])
+def test_fabric_licence_present_keeps_behaviour(tmp_path, plans):
+    raw = make_raw(tmp_path, graph__authorizationPolicy=NO_SIGNUP, graph__subscribedSkus=[_sku("X", plans)])
+    with pytest.raises(MissingDataset):  # Fabric-data ontbreekt: gedrag zoals voorheen
+        REGISTRY["9.1.1"](raw)
+
+
+@pytest.mark.parametrize("policy", [{"allowedToSignUpEmailBasedSubscriptions": True}, {}])
+def test_fabric_self_signup_keeps_behaviour(tmp_path, policy):
+    """Zelfaanmelding aan (of onbekend): iedereen kan een gratis Fabric-licentie nemen, dus niet N.v.t."""
+    raw = make_raw(tmp_path, graph__authorizationPolicy=policy, graph__subscribedSkus=[_sku("SPE_E3", ["AAD_PREMIUM"])])
+    with pytest.raises(MissingDataset):
+        REGISTRY["9.1.1"](raw)
+    assert raw.accessed == []

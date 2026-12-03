@@ -21,6 +21,45 @@ def check(control_id: str):
     return deco
 
 
+ACTIVE_SKU = {"enabled", "warning"}
+ACTIVE_PLAN = {"success", "pendingprovisioning", "pendingactivation"}
+
+
+def licence_skus(raw: RawData) -> list[dict] | None:
+    """De licenties uit graph.subscribedSkus, alleen als ze sluitend zijn (collector >= 0.5.1 legt
+    servicePlans vast). Anders None, zonder de dataset als bron te registreren."""
+    from ..rawdata import MissingDataset
+    try:
+        data = raw.envelope("graph.subscribedSkus").get("data")
+    except MissingDataset:
+        return None
+    skus = [s for s in (data if isinstance(data, list) else [data]) if isinstance(s, dict) and s.get("skuId")]
+    if not skus or not all("servicePlans" in s for s in skus):
+        return None
+    return raw.list("graph.subscribedSkus")  # nu pas als bron (bewijs) vastleggen
+
+
+def active_plans(skus: list[dict], match: Callable[[str], bool]) -> list[str]:
+    """Actieve serviceplannen (SKU Enabled/Warning met enabled units > 0, plan geprovisioned) die aan match voldoen."""
+    out = []
+    for s in skus:
+        enabled = (s.get("prepaidUnits") or {}).get("enabled")
+        if (s.get("capabilityStatus") or "").lower() not in ACTIVE_SKU or (enabled is not None and enabled <= 0):
+            continue
+        for p in s.get("servicePlans") or []:
+            name = p.get("servicePlanName") or ""
+            if match(name) and (p.get("provisioningStatus") or "").lower() in ACTIVE_PLAN:
+                out.append(f"{s.get('skuPartNumber')}: {name}")
+    return out
+
+
+def licence_evidence(skus: list[dict], match: Callable[[str], bool], label: str) -> dict:
+    return {"licenties": [{"skuPartNumber": s.get("skuPartNumber"), "capabilityStatus": s.get("capabilityStatus"),
+                           "enabledUnits": (s.get("prepaidUnits") or {}).get("enabled"),
+                           label: [p.get("servicePlanName") for p in s.get("servicePlans") or []
+                                   if match(p.get("servicePlanName") or "")]} for s in skus]}
+
+
 def mail_domains(raw: RawData) -> list[str]:
     """Geverifieerde domeinen met e-mail, zonder de door Microsoft beheerde *.onmicrosoft.com."""
     out = []

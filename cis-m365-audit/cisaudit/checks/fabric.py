@@ -1,7 +1,41 @@
 """Fabric / Power BI-tenantinstellingen (9.1.x). Normen en titels staan in catalog/parameters.yaml."""
-from ..model import failed, passed
+import re
+
+from ..model import failed, not_applicable, passed
 from ..params import param
-from . import check
+from ..rawdata import MissingDataset
+from . import active_plans, check, licence_evidence, licence_skus
+
+# Serviceplannen die Power BI / Fabric geven, ook de gratis licentie (BI_AZURE_P0 / Microsoft Fabric (Free))
+FABRIC_PLAN = re.compile(r"^(BI_AZURE|POWER_?BI|PBI|FABRIC)", re.I)
+NO_FABRIC = ("Geen Power BI- of Fabric-licentie aanwezig (ook geen gratis licentie) en gebruikers kunnen zich "
+             "niet zelf aanmelden; er is geen Fabric-omgeving in gebruik")
+
+
+def _is_fabric(name: str) -> bool:
+    return bool(FABRIC_PLAN.match(name))
+
+
+def _no_fabric(raw):
+    """N.v.t. als sluitend vaststaat dat niemand Fabric/Power BI kan gebruiken: geen actief Power BI-/Fabric-plan
+    (ook niet gratis) EN zelfaanmelding voor gratis abonnementen uit (allowedToSignUpEmailBasedSubscriptions).
+    Anders None: dan blijft het gedrag zoals het was."""
+    try:
+        pol = raw.envelope("graph.authorizationPolicy").get("data") or {}
+    except MissingDataset:
+        return None
+    if isinstance(pol, list):
+        pol = pol[0] if pol else {}
+    if pol.get("allowedToSignUpEmailBasedSubscriptions") is not False:
+        return None
+    skus = licence_skus(raw)
+    if skus is None or active_plans(skus, _is_fabric):
+        return None
+    raw.get("graph.authorizationPolicy")  # als bron vastleggen
+    ev = licence_evidence(skus, _is_fabric, "powerBiOfFabricPlannen")
+    ev["allowedToSignUpEmailBasedSubscriptions"] = False
+    return not_applicable(NO_FABRIC, expected="Fabric-tenantinstellingen beoordelen als Fabric/Power BI in gebruik is",
+                          actual="Geen Power BI-/Fabric-licentie, zelfaanmelding uit", evidence=ev)
 
 
 def _find(settings, spec):
@@ -22,6 +56,9 @@ def _create_p2w(s):
 
 def _make(cid):
     def fn(raw):
+        na = _no_fabric(raw)
+        if na:
+            return na
         spec = param("fabric_settings")[cid]
         s = _find(raw.list("fabric.tenantSettings"), spec)
         expect = spec["expect"]

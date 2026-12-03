@@ -5,48 +5,25 @@ import re
 from ..model import failed, passed
 from ..params import param
 from ..rawdata import MissingDataset
-from . import check
+from . import active_plans, check, licence_evidence, licence_skus
 from .entra import ADMIN_ROLES
 
 NO_P2 = ("Geen Entra ID P2- of ID Governance-licentie aanwezig; "
          "PIM/access reviews zijn niet beschikbaar en niet ingericht")
-ACTIVE_SKU = {"enabled", "warning"}
-ACTIVE_PLAN = {"success", "pendingprovisioning", "pendingactivation"}
 
 
-def _p2_plans(sku: dict) -> list[str]:
-    return [p.get("servicePlanName") for p in sku.get("servicePlans") or []
-            if (p.get("servicePlanName") or "").upper() == "AAD_PREMIUM_P2"
-            or "GOVERNANCE" in (p.get("servicePlanName") or "").upper()]
+def _is_p2(name: str) -> bool:
+    return name.upper() == "AAD_PREMIUM_P2" or "GOVERNANCE" in name.upper()
 
 
 def _no_p2_licence(raw):
-    """Stelt uit graph.subscribedSkus vast of er GEEN actief plan Entra ID P2 / ID Governance is.
-    Geeft een FAIL-resultaat terug als dat zeker is, anders None (dan loopt de check gewoon door).
-    Oudere runs zonder servicePlans zijn niet sluitend en veranderen dus niets."""
-    try:
-        data = raw.envelope("graph.subscribedSkus").get("data")
-    except MissingDataset:
+    """FAIL als uit graph.subscribedSkus vaststaat dat er GEEN actief plan Entra ID P2 / ID Governance is;
+    anders None (dan loopt de check gewoon door). Oudere runs zonder servicePlans veranderen niets."""
+    skus = licence_skus(raw)
+    if skus is None or active_plans(skus, _is_p2):
         return None
-    skus = [s for s in (data if isinstance(data, list) else [data]) if isinstance(s, dict) and s.get("skuId")]
-    if not skus or not all("servicePlans" in s for s in skus):
-        return None
-    skus = raw.list("graph.subscribedSkus")  # nu pas als bron (bewijs) vastleggen
-    active = []
-    for s in skus:
-        enabled = ((s.get("prepaidUnits") or {}).get("enabled"))
-        sku_on = (s.get("capabilityStatus") or "").lower() in ACTIVE_SKU and (enabled is None or enabled > 0)
-        for p in s.get("servicePlans") or []:
-            if p.get("servicePlanName") in _p2_plans(s) and sku_on \
-                    and (p.get("provisioningStatus") or "").lower() in ACTIVE_PLAN:
-                active.append(f"{s.get('skuPartNumber')}: {p.get('servicePlanName')}")
-    if active:
-        return None
-    ev = {"licenties": [{"skuPartNumber": s.get("skuPartNumber"), "capabilityStatus": s.get("capabilityStatus"),
-                         "enabledUnits": (s.get("prepaidUnits") or {}).get("enabled"),
-                         "p2OfGovernancePlannen": _p2_plans(s)} for s in skus]}
     return failed(NO_P2, expected="Actief plan AAD_PREMIUM_P2 of ID Governance (enabled units > 0)",
-                  actual="Geen", evidence=ev)
+                  actual="Geen", evidence=licence_evidence(skus, _is_p2, "p2OfGovernancePlannen"))
 
 
 def _requires_p2(fn):
