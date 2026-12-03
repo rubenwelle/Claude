@@ -11,10 +11,11 @@ from typing import Any
 
 
 class MissingDataset(Exception):
-    def __init__(self, name: str, reason: str = "niet opgehaald"):
+    def __init__(self, name: str, reason: str = "niet opgehaald", skipped: bool = False):
         super().__init__(f"Dataset '{name}' ontbreekt ({reason})")
         self.name = name
         self.reason = reason
+        self.skipped = skipped  # bewust niet opgehaald (bijv. scope niet gevraagd): handmatig, geen fout
 
 
 class RawData:
@@ -23,9 +24,12 @@ class RawData:
         self._cache: dict[str, dict] = {}
         self.accessed: list[str] = []
         self._errors = {}
+        self._skipped: set[str] = set()
         for entry in (collection_log or {}).get("datasets", []):
             if not entry.get("success", False):
                 self._errors[entry["dataset"]] = entry.get("error", "onbekende fout")
+                if entry.get("skipped"):
+                    self._skipped.add(entry["dataset"])
 
     def path(self, name: str) -> Path:
         return self.raw_dir / f"{name}.json"
@@ -34,7 +38,7 @@ class RawData:
         if name not in self._cache:
             p = self.path(name)
             if not p.exists():
-                raise MissingDataset(name, self._errors.get(name, "niet opgehaald"))
+                raise MissingDataset(name, self._errors.get(name, "niet opgehaald"), name in self._skipped)
             self._cache[name] = json.loads(p.read_text(encoding="utf-8-sig"))
         return self._cache[name]
 

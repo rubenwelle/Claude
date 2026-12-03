@@ -41,11 +41,17 @@ param(
     [switch] $SkipTeams,
     [switch] $SkipExchange,
     [switch] $SkipCompliance,
-    [switch] $SkipSharePoint
+    [switch] $SkipSharePoint,
+    # Intern: één onderdeel (Teams, SharePoint) in een eigen pwsh-proces draaien, in een bestaande runmap.
+    # Voorkomt conflicten tussen de MSAL-versies die de modules van Graph, Exchange, Teams en SharePoint meebrengen.
+    [ValidateSet('Teams', 'SharePoint')] [string] $OnlySection,
+    [string] $RunDirectory,
+    [string] $TenantId,
+    [string] $SpoAdminUrl
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.3.0'
+$CollectorVersion = '0.4.0'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
@@ -54,14 +60,69 @@ if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     if ($Account) { $cfg.account = $Account }
 }
 $isInteractive = $cfg.authMode -eq 'interactive'
+if ($TenantId) { $cfg.tenantId = $TenantId }
+if ($SpoAdminUrl) { $cfg.spoAdminUrl = $SpoAdminUrl }
 $started = (Get-Date).ToUniversalTime()
 $runName = '{0}_{1}' -f (($cfg.customer -replace '[^\w\-]', '-').ToLower()), $started.ToString('yyyyMMdd-HHmmss')
-$runDir = Join-Path $OutputRoot $runName
+$runDir = if ($RunDirectory) { $RunDirectory } else { Join-Path $OutputRoot $runName }
 $rawDir = Join-Path $runDir 'raw'
 New-Item -ItemType Directory -Force -Path $rawDir | Out-Null
 $log = [System.Collections.Generic.List[object]]::new()
 
 function Get-IsoNow { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') }
+
+function Get-CisErrorText($ErrorRecord) {
+    <# Foutmelding met de uitleg uit het Graph-antwoord (code + message), en een Nederlandse hint bij bekende oorzaken. #>
+    $msg = $ErrorRecord.Exception.Message
+    $body = "$($ErrorRecord.ErrorDetails.Message)"
+    if ($body) {
+        try {
+            $e = ($body | ConvertFrom-Json -ErrorAction Stop).error
+            if ($e.message) { $msg = "$msg $($e.code): $($e.message)" }
+        } catch { $msg = "$msg $($body.Substring(0, [Math]::Min(300, $body.Length)))" }
+    }
+    if ($msg -match 'P2|Premium|Governance|license|licen') {
+        $msg += ' [Waarschijnlijk ontbreekt de licentie Entra ID P2 / ID Governance in deze tenant; beoordeel handmatig.]'
+    } elseif ($msg -match 'Forbidden|Authorization_RequestDenied') {
+        $msg += ' [Geen toegang: ontbrekende scope of te beperkte rol van het account.]'
+    }
+    return $msg
+}
+
+function Skip-Dataset([string] $Name, [string] $Source, [string] $Reason) {
+    $log.Add([ordered]@{ dataset = $Name; source = $Source; success = $false; skipped = $true; error = $Reason })
+    Write-Host ("  [overgeslagen] {0}: {1}" -f $Name, $Reason) -ForegroundColor Yellow
+}
+
+function Remove-CisSession([string] $Command, [hashtable] $Arguments = @{}) {
+    <# Afmelden zonder dat een mislukte of ontbrekende module de run laat stoppen. #>
+    if (Get-Command $Command -ErrorAction SilentlyContinue) {
+        try { & $Command @Arguments -ErrorAction SilentlyContinue | Out-Null } catch { }
+    }
+}
+
+function Invoke-CisSectionProcess([string] $Section) {
+    <# Draait een onderdeel in een eigen pwsh-proces en voegt het logboek daarvan samen met dit logboek. #>
+    $partLog = Join-Path $runDir "collection-log.$($Section.ToLower()).json"
+    $a = @('-NoLogo', '-NoProfile', '-File', $PSCommandPath, '-OnlySection', $Section, '-RunDirectory', $runDir)
+    if ($cfg.tenantId) { $a += '-TenantId', $cfg.tenantId }
+    if ($cfg.spoAdminUrl) { $a += '-SpoAdminUrl', $cfg.spoAdminUrl }
+    if ($ConfigPath) { $a += '-ConfigPath', (Resolve-Path $ConfigPath).Path }
+    else { $a += '-TenantDomain', $cfg.tenantDomain, '-Customer', $cfg.customer }
+    if ($isInteractive) { $a += '-Interactive'; if ($cfg.account) { $a += '-Account', $cfg.account } }
+    $oldPw = $env:CIS_CERT_PASSWORD
+    if ($CertificatePassword) { $env:CIS_CERT_PASSWORD = $CertificatePassword }
+    try {
+        & (Get-Process -Id $PID).Path @a | ForEach-Object { Write-Host $_ }
+    } finally { $env:CIS_CERT_PASSWORD = $oldPw }
+    if (Test-Path $partLog) {
+        foreach ($e in (Get-Content $partLog -Raw | ConvertFrom-Json).datasets) { $log.Add($e) }
+        Remove-Item $partLog -Force
+    } else {
+        $log.Add([ordered]@{ dataset = "$($Section.ToLower()).*"; source = "apart pwsh-proces ($Section)"; success = $false
+            error = "Het $Section-proces gaf geen resultaat (exitcode $LASTEXITCODE)" })
+    }
+}
 
 function Save-Dataset {
     param([string] $Name, [string] $Source, [scriptblock] $Script)
@@ -76,8 +137,8 @@ function Save-Dataset {
         $entry.sha256 = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
         Write-Host ("  [ok]   {0}" -f $Name) -ForegroundColor Green
     } catch {
-        $entry.error = $_.Exception.Message
-        Write-Host ("  [fout] {0}: {1}" -f $Name, $_.Exception.Message) -ForegroundColor Red
+        $entry.error = Get-CisErrorText $_
+        Write-Host ("  [fout] {0}: {1}" -f $Name, $entry.error) -ForegroundColor Red
     }
     $entry.durationMs = [int]((Get-Date) - $t0).TotalMilliseconds
     $log.Add($entry)
@@ -106,6 +167,7 @@ function Invoke-Graph([string] $Uri, [switch] $Single) {
     return , $items.ToArray()
 }
 
+if (-not $OnlySection) {
 Write-Host "CIS-collectie voor $($cfg.customer) ($($cfg.tenantDomain)) -> $runDir"
 
 # ================================================================== Microsoft Graph
@@ -125,6 +187,7 @@ if ($isInteractive) {
     }
     $cfg.tenantId = $ctx.TenantId
     if (-not $cfg.account) { $cfg.account = $auditorAccount }
+    $grantedScopes = @($ctx.Scopes)
     $missingScopes = @($scopes | Where-Object { $_ -notin $ctx.Scopes })
     if ($missingScopes) {
         Write-Host ("  [let op] geen toestemming voor: {0}. Laat een beheerder van de klant eenmalig toestemming geven, zie setup/Get-CisGraphConsentLink.ps1" -f ($missingScopes -join ', ')) -ForegroundColor Yellow
@@ -169,8 +232,12 @@ Save-Dataset 'graph.authorizationPolicy' 'GET /v1.0/policies/authorizationPolicy
 Save-Dataset 'graph.userRegistrationDetails' 'GET /v1.0/reports/authenticationMethods/userRegistrationDetails' {
     Invoke-Graph '/v1.0/reports/authenticationMethods/userRegistrationDetails'
 }
-Save-Dataset 'graph.sharepointSettings' 'GET /v1.0/admin/sharepoint/settings' {
-    Invoke-Graph '/v1.0/admin/sharepoint/settings' -Single
+if ($isInteractive -and 'SharePointTenantSettings.Read.All' -notin $grantedScopes) {
+    Skip-Dataset 'graph.sharepointSettings' 'GET /v1.0/admin/sharepoint/settings' 'Niet opgevraagd in de interactieve modus (scope SharePointTenantSettings.Read.All wordt niet gevraagd); beoordeel handmatig'
+} else {
+    Save-Dataset 'graph.sharepointSettings' 'GET /v1.0/admin/sharepoint/settings' {
+        Invoke-Graph '/v1.0/admin/sharepoint/settings' -Single
+    }
 }
 Save-Dataset 'graph.securityDefaults' 'GET /v1.0/policies/identitySecurityDefaultsEnforcementPolicy' {
     Invoke-Graph '/v1.0/policies/identitySecurityDefaultsEnforcementPolicy' -Single
@@ -235,8 +302,12 @@ Save-Dataset 'graph.adminAppsAndServices' 'GET /beta/admin/appsAndServices' {
 Save-Dataset 'graph.adminForms' 'GET /beta/admin/forms' {
     Invoke-Graph '/beta/admin/forms' -Single
 }
-Save-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' {
-    Invoke-Graph '/v1.0/directory/onPremisesSynchronization'
+if ($isInteractive -and 'OnPremDirectorySynchronization.Read.All' -notin $grantedScopes) {
+    Skip-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' 'Niet opgevraagd in de interactieve modus (scope OnPremDirectorySynchronization.Read.All wordt niet gevraagd); beoordeel handmatig'
+} else {
+    Save-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' {
+        Invoke-Graph '/v1.0/directory/onPremisesSynchronization'
+    }
 }
 
 # ================================================================== DNS (SPF / DMARC)
@@ -258,7 +329,7 @@ Save-Dataset 'dns.records' 'TXT <domein> en TXT _dmarc.<domein> (publieke DNS)' 
     }
     $out
 }
-Disconnect-MgGraph | Out-Null
+Remove-CisSession Disconnect-MgGraph
 
 # ================================================================== Exchange Online
 if (-not $SkipExchange) {
@@ -266,7 +337,10 @@ if (-not $SkipExchange) {
     try {
         Import-Module ExchangeOnlineManagement
         if ($isInteractive) {
-            Connect-ExchangeOnline -UserPrincipalName $cfg.account -ShowBanner:$false
+            # WAM (Windows-aanmeldbroker) geeft in sommige terminals een NullReferenceException; gewoon browservenster gebruiken
+            $exoArgs = @{ UserPrincipalName = $cfg.account; ShowBanner = $false }
+            if ((Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('DisableWAM')) { $exoArgs.DisableWAM = $true }
+            Connect-ExchangeOnline @exoArgs
         } else {
             Connect-ExchangeOnline -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
         }
@@ -374,7 +448,7 @@ if (-not $SkipExchange) {
         $log.Add([ordered]@{ dataset = 'exo.*'; source = 'Connect-ExchangeOnline'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met Exchange Online: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
-        Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-CisSession Disconnect-ExchangeOnline @{ Confirm = $false }
     }
 }
 
@@ -384,7 +458,9 @@ if (-not $SkipCompliance) {
     try {
         Import-Module ExchangeOnlineManagement
         if ($isInteractive) {
-            Connect-IPPSSession -UserPrincipalName $cfg.account -ShowBanner:$false
+            $ippsArgs = @{ UserPrincipalName = $cfg.account; ShowBanner = $false }
+            if ((Get-Command Connect-IPPSSession).Parameters.ContainsKey('DisableWAM')) { $ippsArgs.DisableWAM = $true }
+            Connect-IPPSSession @ippsArgs
         } else {
             Connect-IPPSSession -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
         }
@@ -403,12 +479,18 @@ if (-not $SkipCompliance) {
         $log.Add([ordered]@{ dataset = 'ipps.*'; source = 'Connect-IPPSSession'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met Security & Compliance: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
-        Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-CisSession Disconnect-ExchangeOnline @{ Confirm = $false }
     }
 }
 
-# ================================================================== Microsoft Teams
-if (-not $SkipTeams) {
+}  # einde: niet -OnlySection
+
+# ================================================================== Microsoft Teams (eigen pwsh-proces)
+if (-not $SkipTeams -and -not $OnlySection) {
+    Write-Host 'Microsoft Teams (apart proces)'
+    Invoke-CisSectionProcess 'Teams'
+}
+if ($OnlySection -eq 'Teams') {
     Write-Host 'Microsoft Teams'
     try {
         Import-Module MicrosoftTeams
@@ -453,7 +535,7 @@ if (-not $SkipTeams) {
         $log.Add([ordered]@{ dataset = 'teams.*'; source = 'Connect-MicrosoftTeams'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met Teams: $($_.Exception.Message)" -ForegroundColor Red
     } finally {
-        Disconnect-MicrosoftTeams -ErrorAction SilentlyContinue | Out-Null
+        Remove-CisSession Disconnect-MicrosoftTeams
     }
 }
 
@@ -466,7 +548,11 @@ $spoTenantProps = @('SharingCapability', 'OneDriveSharingCapability', 'DefaultSh
     'EmailAttestationReAuthDays', 'DisallowInfectedFileDownload', 'PreventExternalUsersFromResharing',
     @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
     @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } })
-if (-not $SkipSharePoint -and $isInteractive) {
+if (-not $SkipSharePoint -and -not $OnlySection) {
+    Write-Host 'SharePoint Online (apart proces)'
+    Invoke-CisSectionProcess 'SharePoint'
+}
+if ($OnlySection -eq 'SharePoint' -and $isInteractive) {
     Write-Host 'SharePoint Online (interactief)'
     try {
         if (-not $IsWindows) {
@@ -486,7 +572,7 @@ if (-not $SkipSharePoint -and $isInteractive) {
     } finally {
         if (Get-Command Disconnect-SPOService -ErrorAction SilentlyContinue) { Disconnect-SPOService -ErrorAction SilentlyContinue }
     }
-} elseif (-not $SkipSharePoint) {
+} elseif ($OnlySection -eq 'SharePoint') {
     Write-Host 'SharePoint Online'
     try {
         Import-Module PnP.PowerShell
@@ -509,9 +595,16 @@ if (-not $SkipSharePoint -and $isInteractive) {
     }
 }
 
+if ($OnlySection) {
+    # Kindproces: alleen het logboek van dit onderdeel teruggeven aan het hoofdproces
+    [ordered]@{ datasets = $log } | ConvertTo-Json -Depth 5 |
+        Set-Content (Join-Path $runDir "collection-log.$($OnlySection.ToLower()).json") -Encoding utf8
+    exit 0
+}
+
 # ================================================================== Fabric / Power BI (optioneel per klant)
 if ($cfg.fabric -and $isInteractive) {
-    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false
+    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false; skipped = $true
         error = 'Fabric wordt in de interactieve modus niet opgehaald (vereist een Fabric-beheerder); beoordeel 9.1.x handmatig' })
 } elseif ($cfg.fabric) {
     Write-Host 'Fabric / Power BI'

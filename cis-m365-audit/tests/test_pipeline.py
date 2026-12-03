@@ -201,3 +201,21 @@ def test_no_screenshots_option(tmp_path):
     doc = evaluate_run(d, screenshots=False)
     assert all(f["evidenceImage"] is None for f in doc["findings"])
     assert not list((d / "evidence").glob("*.png"))
+
+
+def test_skipped_dataset_is_manual_not_error(tmp_path):
+    """Interactieve modus: een bewust niet opgehaalde dataset (scope niet gevraagd) geeft MANUAL, een fout ERROR."""
+    d = tmp_path / "run"
+    shutil.copytree(FIXTURE, d)
+    (d / "raw" / "graph.sharepointSettings.json").unlink()
+    (d / "raw" / "graph.accessReviews.json").unlink()
+    log = json.loads((d / "collection-log.json").read_text(encoding="utf-8-sig"))
+    log["datasets"] += [
+        {"dataset": "graph.sharepointSettings", "success": False, "skipped": True, "error": "scope niet gevraagd"},
+        {"dataset": "graph.accessReviews", "success": False, "error": "Forbidden"},
+    ]
+    (d / "collection-log.json").write_text(json.dumps(log), encoding="utf-8")
+    doc = evaluate_run(d, screenshots=False)
+    by_id = {f["id"]: f for f in doc["findings"]}
+    assert by_id["7.2.1"]["status"] == "MANUAL" and "scope niet gevraagd" in by_id["7.2.1"]["summary"]
+    assert by_id["5.3.2"]["status"] == "ERROR"
