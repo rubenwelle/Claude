@@ -211,7 +211,6 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
                 ["Risico", i["finalRisk"]],
                 ["Waarneming", i["summary"]],
                 ["Norm", i["expected"]],
-                ["Toelichting auditor", i["auditorComment"] or "-"],
                 ["Advies", (i["advice"] if i["verdict"] in ("Voldoet niet", "Deels", None) else "-") or "-"],
                 ["Bewijs", f"{i['evidenceFile']} (SHA-256 {i['evidenceSha256'][:16]}…)" if i.get("evidenceFile")
                            else "Geen opgehaalde gegevens (handmatige beoordeling)"],
@@ -245,9 +244,9 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
     ws = wb.active
     ws.title = "Controls"
     header = ["ID", "Onderdeel", "Control (NL)", "CIS-titel", "Niveau", "Licentie", "Automatisch resultaat",
-              "Eindoordeel", "Risico", "Waarneming", "Norm", "Toelichting auditor", "Advies", "Beoordeeld door",
+              "Eindoordeel", "Risico", "Waarneming", "Norm", "Advies", "Beoordeeld door",
               "Bewijsbestand", "SHA-256 bewijs", "Screenshot"]
-    widths = [9, 22, 40, 50, 7, 8, 14, 14, 9, 50, 40, 40, 50, 16, 24, 66, 24]
+    widths = [9, 22, 40, 50, 7, 8, 14, 14, 9, 50, 40, 50, 16, 24, 66, 24]
     for col, (h, w) in enumerate(zip(header, widths), start=1):
         c = ws.cell(row=1, column=col, value=h)
         c.font = Font(bold=True, color="FFFFFF")
@@ -255,14 +254,14 @@ def build_excel(out: Path, doc_findings: dict, items: list[dict]) -> None:
         ws.column_dimensions[c.column_letter].width = w
     for r, i in enumerate(sorted(items, key=lambda i: _key(i["id"])), start=2):
         row = [i["id"], i["sectionName"], i["title_nl"], i["title"], i["level"], i["profile"], i["status_nl"],
-               _verdict(i), i["finalRisk"], i["summary"], i["expected"], i["auditorComment"], i["advice"],
+               _verdict(i), i["finalRisk"], i["summary"], i["expected"], i["advice"],
                i.get("reviewer") or "", i["evidenceFile"], i["evidenceSha256"]]
         for col, v in enumerate(row, start=1):
             c = ws.cell(row=r, column=col, value=v)
             c.alignment = Alignment(wrap_text=True, vertical="top")
         if i.get("evidenceImage"):
             # de bijlage staat in report/, het bewijs in evidence/
-            link = ws.cell(row=r, column=17, value=i["evidenceImage"])
+            link = ws.cell(row=r, column=len(header), value=i["evidenceImage"])
             link.hyperlink = f"../{i['evidenceImage']}"
             link.font = Font(color="0563C1", underline="single")
         ws.cell(row=r, column=8).fill = PatternFill("solid", fgColor=VERDICT_COLOR.get(i["verdict"], "FFFFFF"))

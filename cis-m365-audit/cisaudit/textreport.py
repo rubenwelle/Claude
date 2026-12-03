@@ -18,7 +18,8 @@ Opbouw per hoofdstuk (zoals de handmatige opzet die het team gebruikt):
 Alleen controls die niet voldoen komen erin: het oordeel van de auditor ('Voldoet niet' of 'Deels') gaat voor,
 zonder oordeel telt de automatische uitkomst 'Voldoet niet'. Handmatige controls, niet-opgehaalde gegevens en
 fouten zijn geen bevinding, tenzij de auditor ze als 'Voldoet niet' of 'Deels' heeft beoordeeld; dan wordt de
-toelichting van de auditor als waarneming gebruikt.
+vaste feitelijke zin van die control gebruikt. De toelichting van de auditor is een werknotitie en komt nooit
+in het rapport.
 
 De waarnemingen worden per control opgebouwd uit de opgehaalde waarden (aantallen, namen, instellingen). Kan een
 waarde niet worden gelezen, dan wordt een vaste feitelijke zin gebruikt die bij de afwijking hoort.
@@ -707,10 +708,8 @@ def observation(item: dict) -> str:
     fact, detail, _ = C.get(cid, (None, None, None))
     automatic = item.get("status") == "FAIL"
     if not automatic:
-        # handmatig/fout/afwijkend oordeel: de waarneming van de auditor
-        comment = (item.get("auditorComment") or "").strip()
-        if comment:
-            return comment if comment.endswith((".", "!", "?")) else comment + "."
+        # handmatig/fout/afwijkend oordeel: de vaste feitelijke zin. De toelichting van de auditor is een
+        # werknotitie en komt nooit in het rapport.
         return fact or f"[Waarneming aanvullen voor {cid}.]"
     if detail:
         try:

@@ -132,7 +132,8 @@ Eén blok per hoofdstuk (1, 2, 3 ...), alleen voor hoofdstukken met afwijkingen:
 Welke controls erin komen: het oordeel van de auditor gaat voor (*Voldoet niet* en *Deels* wel, *Voldoet* en
 *N.v.t.* niet). Zonder oordeel telt alleen de automatische uitkomst *Voldoet niet*; handmatige controls en
 ontbrekende gegevens zijn geen bevinding. Beoordeelt de auditor een handmatige control als *Voldoet niet*, dan
-wordt de toelichting van de auditor de waarneming. De teksten per control en per hoofdstuk staan in
+komt de vaste feitelijke zin van die control erin. De *toelichting* van de auditor is een werknotitie en komt
+nooit in het rapport (txt, Word of Excel-bijlage). De teksten per control en per hoofdstuk staan in
 `cisaudit/textreport.py`. Een POC per hoofdstuk voegt het team zelf toe.
 
 ### Word-rapport in het eigen sjabloon
