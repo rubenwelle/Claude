@@ -1,0 +1,13 @@
+{
+  "dataset": "graph.thirdPartyStorage",
+  "source": "GET /v1.0/servicePrincipals?$filter=appId eq 'c1f33bc0-...'",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "id": "sp1",
+      "appId": "c1f33bc0-bdb4-4248-ba9b-096807ddb43e",
+      "displayName": "Microsoft 365 on the web",
+      "accountEnabled": false
+    }
+  ]
+}

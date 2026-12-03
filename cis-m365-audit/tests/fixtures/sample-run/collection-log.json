@@ -22,6 +22,13 @@
       "durationMs": 120
     },
     {
+      "dataset": "graph.activityBasedTimeoutPolicies",
+      "source": "GET /v1.0/policies/activityBasedTimeoutPolicies",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
       "dataset": "graph.conditionalAccessPolicies",
       "source": "GET /v1.0/identity/conditionalAccess/policies",
       "success": true,
@@ -45,6 +52,27 @@
     {
       "dataset": "graph.sharepointSettings",
       "source": "GET /v1.0/admin/sharepoint/settings",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.thirdPartyStorage",
+      "source": "GET /v1.0/servicePrincipals?$filter=appId eq 'c1f33bc0-...'",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.organizationBranding",
+      "source": "GET /v1.0/organization/{id}/branding",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "graph.b2bManagementPolicy",
+      "source": "GET /beta/legacy/policies (B2BManagementPolicy)",
       "success": true,
       "startedAt": "2026-11-23T09:00:00+00:00",
       "durationMs": 120
@@ -304,6 +332,20 @@
     {
       "dataset": "spo.tenant",
       "source": "Get-PnPTenant",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.emailTenantSettings",
+      "source": "Get-EmailTenantSettings",
+      "success": true,
+      "startedAt": "2026-11-23T09:00:00+00:00",
+      "durationMs": 120
+    },
+    {
+      "dataset": "exo.priorityAccounts",
+      "source": "Get-User -IsVIP",
       "success": true,
       "startedAt": "2026-11-23T09:00:00+00:00",
       "durationMs": 120

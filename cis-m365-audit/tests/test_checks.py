@@ -156,3 +156,106 @@ def test_client_guide_lists_all_permissions():
             assert f"`{p['value']}`" in guide, p["value"]
     for r in perms["directoryRoles"]:
         assert r["name"] in guide
+
+
+def _abt(timeout):
+    return [{"displayName": "DefaultTimeoutPolicy", "definition": [json.dumps(
+        {"ActivityBasedTimeoutPolicy": {"Version": 1, "ApplicationPolicies": [
+            {"ApplicationId": "default", "WebSessionIdleTimeout": timeout}]}})]}]
+
+
+AER = ca(displayName="Idle", grantControls=None, conditions={"applications": {"includeApplications": ["Office365"]}},
+         sessionControls={"applicationEnforcedRestrictions": {"isEnabled": True}})
+
+
+@pytest.mark.parametrize("timeout,policies,status", [
+    ("03:00:00", [AER], "PASS"),
+    ("1.00:00:00", [AER], "FAIL"),          # 24 uur
+    ("01:00:00", [ca()], "FAIL"),           # geen CA-beleid met app enforced restrictions
+    (None, [AER], "FAIL"),                  # geen timeoutbeleid
+])
+def test_idle_session_timeout(tmp_path, timeout, policies, status):
+    raw = make_raw(tmp_path, graph__activityBasedTimeoutPolicies=_abt(timeout) if timeout else [],
+                   graph__conditionalAccessPolicies=policies)
+    assert REGISTRY["1.3.2"](raw).status == status
+
+
+def test_idle_session_timeout_falls_back_to_sharepoint(tmp_path):
+    raw = make_raw(tmp_path, graph__sharepointSettings={"idleSessionSignOut": {"isEnabled": True, "signOutAfterInSeconds": 3600}})
+    assert REGISTRY["1.3.2"](raw).status == "PASS"
+
+
+@pytest.mark.parametrize("sps,status", [
+    ([{"displayName": "Microsoft 365 on the web", "accountEnabled": False}], "PASS"),
+    ([{"displayName": "Microsoft 365 on the web", "accountEnabled": True}], "FAIL"),
+    ([], "FAIL"),                           # service principal ontbreekt = standaard aan
+])
+def test_third_party_storage(tmp_path, sps, status):
+    assert REGISTRY["1.3.7"](make_raw(tmp_path, graph__thirdPartyStorage=sps)).status == status
+
+
+@pytest.mark.parametrize("branding,status", [
+    ({"loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": True}}, "PASS"),
+    ({"loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": False}}, "FAIL"),
+    ({"notConfigured": True}, "FAIL"),
+])
+def test_kmsi_hidden(tmp_path, branding, status):
+    assert REGISTRY["5.1.2.5"](make_raw(tmp_path, graph__organizationBranding=branding)).status == status
+
+
+def _b2b(dom):
+    return {"id": "x", "definition": {"B2BManagementPolicy": {"InvitationsAllowedAndBlockedDomainsPolicy": dom}}}
+
+
+@pytest.mark.parametrize("data,status", [
+    (_b2b({"AllowedDomains": ["partner.nl"]}), "PASS"),
+    (_b2b({"BlockedDomains": ["gmail.com"]}), "FAIL"),
+    (_b2b({}), "FAIL"),
+    ({"id": "x", "definition": json.dumps({"B2BManagementPolicy": {"InvitationsAllowedAndBlockedDomainsPolicy": {"AllowedDomains": ["a.nl"]}}})}, "PASS"),
+])
+def test_invitations_allowed_domains(tmp_path, data, status):
+    assert REGISTRY["5.1.6.1"](make_raw(tmp_path, graph__b2bManagementPolicy=data)).status == status
+
+
+def test_invitations_allowed_domains_fetch_error_is_manual(tmp_path):
+    raw = RawData(tmp_path, {"datasets": [{"dataset": "graph.b2bManagementPolicy", "success": False, "error": "BadRequest"}]})
+    assert REGISTRY["5.1.6.1"](raw).status == "MANUAL"
+
+
+@pytest.mark.parametrize("flags,status", [([True, True], "PASS"), ([True, False], "FAIL"), ([False, False], "FAIL")])
+def test_sspr_all_users(tmp_path, flags, status):
+    users = [{"userPrincipalName": f"u{i}@x.nl", "userType": "member", "isSsprEnabled": f} for i, f in enumerate(flags)]
+    users.append({"userPrincipalName": "gast#EXT#@x.nl", "userType": "guest", "isSsprEnabled": False})
+    assert REGISTRY["5.2.4.1"](make_raw(tmp_path, graph__userRegistrationDetails=users)).status == status
+
+
+@pytest.mark.parametrize("enabled,vips,status", [
+    (True, [{"UserPrincipalName": "ceo@x.nl"}], "PASS"),
+    (True, [], "FAIL"),
+    (False, [{"UserPrincipalName": "ceo@x.nl"}], "FAIL"),
+])
+def test_priority_account_protection(tmp_path, enabled, vips, status):
+    raw = make_raw(tmp_path, exo__emailTenantSettings={"EnablePriorityAccountProtection": enabled}, exo__priorityAccounts=vips)
+    assert REGISTRY["2.4.1"](raw).status == status
+
+
+def test_spo_checks_fall_back_to_spo_tenant(tmp_path):
+    raw = RawData(tmp_path, {"datasets": [{"dataset": "graph.sharepointSettings", "success": False, "skipped": True,
+                                           "error": "scope niet gevraagd"}]})
+    (tmp_path / "spo.tenant.json").write_text(json.dumps({"data": {
+        "LegacyAuthProtocolsEnabled": False, "SharingCapability": "ExternalUserAndGuestSharing",
+        "SharingDomainRestrictionMode": "AllowList", "SharingAllowedDomainList": "partner.nl",
+        "SharingBlockedDomainList": "", "PreventExternalUsersFromResharing": True}}))
+    assert REGISTRY["7.2.1"](raw).status == "PASS"
+    assert REGISTRY["7.2.3"](raw).status == "FAIL"
+    assert REGISTRY["7.2.5"](raw).status == "PASS"
+    assert REGISTRY["7.2.6"](raw).status == "PASS"
+
+
+def test_spo_checks_manual_when_both_missing(tmp_path):
+    from cisaudit.catalog import load_catalog
+    from cisaudit.engine import _run_control
+    raw = RawData(tmp_path, {"datasets": [{"dataset": "graph.sharepointSettings", "success": False, "skipped": True,
+                                           "error": "scope niet gevraagd"}]})
+    ctl = next(c for c in load_catalog().controls if c.id == "7.2.1")
+    assert _run_control(ctl, raw).status == "MANUAL"

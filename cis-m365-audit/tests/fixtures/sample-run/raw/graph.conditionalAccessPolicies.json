@@ -176,6 +176,28 @@
           "block"
         ]
       }
+    },
+    {
+      "id": "ca-10",
+      "displayName": "CA010 Idle timeout onbeheerde apparaten",
+      "state": "enabled",
+      "conditions": {
+        "users": {
+          "includeUsers": [
+            "All"
+          ]
+        },
+        "applications": {
+          "includeApplications": [
+            "Office365"
+          ]
+        }
+      },
+      "sessionControls": {
+        "applicationEnforcedRestrictions": {
+          "isEnabled": true
+        }
+      }
     }
   ]
 }

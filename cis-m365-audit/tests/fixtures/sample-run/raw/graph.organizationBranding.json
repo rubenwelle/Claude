@@ -1,0 +1,10 @@
+{
+  "dataset": "graph.organizationBranding",
+  "source": "GET /v1.0/organization/{id}/branding",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "loginPageTextVisibilitySettings": {
+      "hideKeepMeSignedIn": false
+    }
+  }
+}

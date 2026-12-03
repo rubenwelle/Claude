@@ -266,3 +266,22 @@ def priority_accounts_strict(raw):
                       actual=missing, evidence=ev)
     note = " (deels via groepen; controleer het groepslidmaatschap)" if missing else ""
     return passed(f"Strikt beleid geldt voor de {len(vips)} prioriteitsaccounts{note}", expected=expected, actual=ev, evidence=ev)
+
+
+@check("2.4.1")
+def priority_account_protection(raw):
+    t = raw.get("exo.emailTenantSettings") or {}
+    if isinstance(t, list):
+        t = t[0] if t else {}
+    enabled = t.get("EnablePriorityAccountProtection")
+    vips = [u.get("UserPrincipalName") for u in raw.list("exo.priorityAccounts")]
+    ev = {"EnablePriorityAccountProtection": enabled, "priorityAccounts": vips}
+    expected = "EnablePriorityAccountProtection = True en minimaal één account getagd als prioriteitsaccount"
+    note = " Controleer de alertbeleidsregels voor prioriteitsaccounts handmatig (zie instructie)."
+    if enabled is not True:
+        return failed("Bescherming van prioriteitsaccounts staat uit", expected=expected, actual=ev, evidence=ev)
+    if not vips:
+        return failed("Bescherming staat aan, maar er zijn geen prioriteitsaccounts getagd", expected=expected,
+                      actual=ev, evidence=ev)
+    return passed(f"Bescherming staat aan voor {len(vips)} prioriteitsaccount(s).{note}", expected=expected,
+                  actual=ev, evidence=ev)

@@ -1,0 +1,11 @@
+{
+  "dataset": "exo.priorityAccounts",
+  "source": "Get-User -IsVIP",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "UserPrincipalName": "ceo@contoso.nl",
+      "WindowsEmailAddress": "ceo@contoso.nl"
+    }
+  ]
+}

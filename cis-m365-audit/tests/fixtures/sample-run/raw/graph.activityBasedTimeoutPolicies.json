@@ -1,0 +1,15 @@
+{
+  "dataset": "graph.activityBasedTimeoutPolicies",
+  "source": "GET /v1.0/policies/activityBasedTimeoutPolicies",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": [
+    {
+      "id": "abt-1",
+      "displayName": "DefaultTimeoutPolicy",
+      "isOrganizationDefault": true,
+      "definition": [
+        "{\"ActivityBasedTimeoutPolicy\":{\"Version\":1,\"ApplicationPolicies\":[{\"ApplicationId\":\"default\",\"WebSessionIdleTimeout\":\"01:00:00\"}]}}"
+      ]
+    }
+  ]
+}
