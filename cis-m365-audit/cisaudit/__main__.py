@@ -18,6 +18,7 @@ from .catalog import load_catalog
 from .checks import REGISTRY
 from .engine import evaluate_run
 from .evidence import verify_manifest
+from .export import ExportNotReady, build_export
 from .report import ReportNotFinal, build_report
 from .review import export_review, import_review
 from .textreport import build_text_report
@@ -44,6 +45,9 @@ def main(argv=None) -> int:
     r.add_argument("--oud", action="store_true", help="het oude uitgebreide Word-rapport (zonder sjabloon)")
     r.add_argument("--no-screenshots", action="store_true", help="geen terminal-screenshots (alleen bij --oud)")
     sub.add_parser("concept", help="conceptrapport als tekstbestand").add_argument("run_dir", type=Path)
+    x = sub.add_parser("export", help="zip met alle afwijkingen en het bewijs, als basis voor een rapport")
+    x.add_argument("run_dir", type=Path)
+    x.add_argument("--ook-onbeoordeeld", action="store_true", help="ook exporteren als nog niet alles beoordeeld is")
     sub.add_parser("verify").add_argument("run_dir", type=Path)
     c = sub.add_parser("catalog")
     c.add_argument("--catalog", type=Path)
@@ -78,6 +82,12 @@ def main(argv=None) -> int:
             print(f"Let op: CONCEPT, {len(res['unreviewed'])} controls nog niet beoordeeld")
     elif a.cmd == "concept":
         print(f"Conceptrapport: {build_text_report(a.run_dir)}")
+    elif a.cmd == "export":
+        try:
+            print(f"Export: {build_export(a.run_dir, require_reviewed=not a.ook_onbeoordeeld)}")
+        except ExportNotReady as ex:
+            print(f"Nog geen export: {ex}", file=sys.stderr)
+            return 3
     elif a.cmd == "verify":
         problems = verify_manifest(a.run_dir)
         if problems:

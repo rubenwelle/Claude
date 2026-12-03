@@ -17,7 +17,7 @@ met Excel-bijlage maakt.
 Naast de opdrachtregel is er een webapp (map `webapp/`) die op één Linux-VM draait met Docker
 Compose: klanten aanmaken, de klant toestemming laten geven via een link (één app-registratie voor
 alle klanten), toegang controleren, audits starten, bevindingen per klant en per onderdeel bekijken,
-beoordelen in de browser en het Word- en Excel-rapport downloaden. Inloggen met gebruikersnaam en
+beoordelen in de browser en een export van de afwijkingen met bewijs downloaden. Inloggen met gebruikersnaam en
 wachtwoord, en optioneel met Microsoft (Entra ID SSO).
 
 Installatie en werkwijze: [`docs/webapp-installatie.md`](docs/webapp-installatie.md).
@@ -173,24 +173,18 @@ risico en een toelichting. Handmatige controls hebben een instructie. Extra bewi
 python -m cisaudit review-import runs/contoso-bv_20261123-090000
 ```
 
-### 4. Rapport maken
+### 4. Export afwijkingen
 
 ```bash
-python -m cisaudit report runs/contoso-bv_20261123-090000 --final
-python -m cisaudit report runs/contoso-bv_20261123-090000 --final --template huisstijl.docx
+python -m cisaudit export runs/contoso-bv_20261123-090000
 ```
 
-Zonder volledige beoordeling komt er een rapport met `_CONCEPT` in de naam en een
-waarschuwing op de voorpagina; met `--final` weigert het commando dan. Het
-rapport bevat een managementsamenvatting, score per onderdeel, de belangrijkste
-bevindingen, scope en werkwijze, alle bevindingen met oordeel, risico, advies en
-bewijsverwijzing en de terminal-screenshot van het bewijs, en een bijlage met
-alle bewijshashes. De Excel-bijlage bevat alle controls met een link naar de
-screenshot (`../evidence/<control>.png`, dus houd de runmap bij elkaar). Wil je
-het rapport zonder afbeeldingen: `--no-screenshots`.
+Maakt `export/Export_<klant>_<datum>.zip` met alle controls die niet voldoen, het bewijs (json + png), de ruwe
+gegevens die de checks gebruikten, het handmatige bewijs en een `SHA256SUMS`. `LEESMIJ.md` in de zip bevat een
+voorstel om er met Claude een rapport(opzet) van te maken. Het commando weigert zolang er controls
+onbeoordeeld zijn (`--ook-onbeoordeeld` om toch te exporteren).
 
-Met `--template` wordt jullie eigen Word-sjabloon (stijlen, kop- en voettekst,
-voorblad) als basis gebruikt.
+Het oude Word-rapport kan nog met `python -m cisaudit report <runmap>` (`--oud` voor het uitgebreide rapport).
 
 ### 5. Bewijs controleren
 

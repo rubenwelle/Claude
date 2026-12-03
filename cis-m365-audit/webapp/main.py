@@ -18,8 +18,7 @@ from sqlalchemy import func, select
 from cisaudit.catalog import load_catalog
 from cisaudit.evidence import verify_manifest
 from cisaudit.model import IMPACTS, VERDICTS
-from cisaudit.report import ReportNotFinal, build_report
-from cisaudit.textreport import build_text_report
+from cisaudit.export import ExportNotReady, build_export
 from cisaudit.review import SUGGEST, merged_findings
 
 from . import entra
@@ -472,12 +471,12 @@ def audit_view(request: Request, aid: int, status: str = "", section: str = "", 
         groups[i["section"]]["items"].append(i)
     for g in groups.values():
         g["items"].sort(key=lambda i: (STATUS_ORDER.index(i["status"]), tuple(int(p) for p in i["id"].split("."))))
-    reports = sorted((Path(a.run_dir) / "report").glob("*.*"), key=lambda p: p.stat().st_mtime, reverse=True) \
-        if (Path(a.run_dir) / "report").exists() else []
+    exports = sorted((Path(a.run_dir) / "export").glob("*.zip"), key=lambda p: p.stat().st_mtime, reverse=True) \
+        if (Path(a.run_dir) / "export").exists() else []
     return render(request, "audit.html", a=a, c=a.customer, doc=doc, groups=groups, total=len(items), shown=len(shown),
                   unreviewed=len(unreviewed), prev=prev, changes=changes,
                   filters={"status": status, "section": section, "risk": risk, "open": open, "q": q},
-                  reports=[p.name for p in reports[:6]], errors=doc.get("collectionErrors") or [])
+                  exports=[p.name for p in exports[:6]], errors=doc.get("collectionErrors") or [])
 
 
 @app.post("/audits/{aid}/review/{control_id}")
@@ -528,41 +527,19 @@ def review_accept(aid: int, csrf: str = Form(""), sess=Depends(current), db=Depe
     return RedirectResponse(f"/audits/{a.id}", status_code=303)
 
 
-@app.post("/audits/{aid}/report")
-async def report_make(request: Request, aid: int, final: str = Form(""), kind: str = Form("txt"),
-                      documentcode: str = Form(""), tekst: UploadFile | None = File(None), csrf: str = Form(""),
-                      sess=Depends(current), db=Depends(get_db)):
-    """kind=txt: conceptrapport als tekst. kind=word (of final): rapport in het eigen Word-sjabloon, optioneel met
-    een bijgewerkt conceptrapport (.txt) als bron voor de bevindingen."""
+@app.post("/audits/{aid}/export")
+def export_make(aid: int, csrf: str = Form(""), sess=Depends(current), db=Depends(get_db)):
+    """Zip met alle afwijkingen en het bijbehorende bewijs, als basis voor een rapport. Pas als alles beoordeeld is."""
     check_csrf(sess, csrf)
     a = _audit(db, aid)
     sync_review_file(a)
-    if not final and kind != "word":
-        out = build_text_report(Path(a.run_dir))
-        log_action(db, who(sess), "report.draft", out.name, a.customer_id)
-        db.commit()
-        return RedirectResponse(f"/audits/{a.id}/files/report/{out.name}", status_code=303)
-    text = None
-    if tekst is not None and tekst.filename:
-        raw = await tekst.read()
-        if len(raw) > 1_000_000:
-            raise HTTPException(400, "Tekstbestand is te groot")
-        try:
-            text = raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = raw.decode("cp1252", errors="replace")
-        if "Risico:" not in text:
-            raise HTTPException(400, "Dit is geen conceptrapport (.txt) van de tool: 'Risico:' ontbreekt")
     try:
-        res = build_report(Path(a.run_dir), final=bool(final), author=who(sess),
-                           doc_code=documentcode.strip() or None, text=text)
-    except ReportNotFinal as ex:
-        raise HTTPException(409, f"Geen definitief rapport: {ex}")
-    if final:
-        a.final_report_at = utcnow()
-    log_action(db, who(sess), "report.final" if final else "report.draft", Path(res["word"]).name, a.customer_id)
+        out = build_export(Path(a.run_dir))
+    except ExportNotReady as ex:
+        raise HTTPException(409, f"Nog geen export: {ex}")
+    log_action(db, who(sess), "export", out.name, a.customer_id)
     db.commit()
-    return RedirectResponse(f"/audits/{a.id}/files/report/{Path(res['word']).name}", status_code=303)
+    return RedirectResponse(f"/audits/{a.id}/files/export/{out.name}", status_code=303)
 
 
 @app.get("/audits/{aid}/files/{path:path}")

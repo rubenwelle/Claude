@@ -154,21 +154,11 @@ def test_full_flow(env):
     assert rv["items"]["1.1.1"]["reviewer"] == "A. Auditor"
     assert env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Onzin", "csrf": csrf}).status_code == 400
 
-    # definitief kan nog niet
-    assert env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}).status_code == 409
-    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf}, follow_redirects=False)
-    assert r.headers["location"].endswith(".txt") and "Opzet-rapportage_" in r.headers["location"]
-    txt = env.get(r.headers["location"])
-    assert txt.status_code == 200 and "Risico:" in txt.text and "Aanbeveling:" in txt.text
-    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word", "documentcode": "TST_M365_Q4_2026"},
-                 follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].endswith("_CONCEPT.docx")
-    assert env.get(r.headers["location"]).status_code == 200
-    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word"},
-                 files={"tekst": ("rapport.txt", txt.content, "text/plain")}, follow_redirects=False)
-    assert r.status_code == 303
-    assert env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word"},
-                    files={"tekst": ("x.txt", b"onzin", "text/plain")}).status_code == 400
+    # export kan pas als alles beoordeeld is; de oude rapportknoppen zijn weg
+    page = env.get(f"/audits/{aid}").text
+    assert "Export afwijkingen" in page and "Conceptrapport" not in page and "Rapport (Word)" not in page
+    assert env.post(f"/audits/{aid}/export", data={"csrf": csrf}).status_code == 409
+    assert env.post(f"/audits/{aid}/report", data={"csrf": csrf}).status_code in (404, 405)
 
     env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf})
     rv = json.loads(review_file.read_text())
@@ -176,9 +166,17 @@ def test_full_flow(env):
     assert "1.1.3" in rv["items"] and open_ids
     for cid_ in open_ids:
         env.post(f"/audits/{aid}/review/{cid_}", data={"verdict": "Deels", "csrf": csrf})
-    r = env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}, follow_redirects=False)
-    assert r.status_code == 303 and "_CONCEPT" not in r.headers["location"]
-    assert env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Voldoet", "csrf": csrf}).status_code == 409
+    r = env.post(f"/audits/{aid}/export", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith(".zip") and "/files/export/Export_" in r.headers["location"]
+    z = env.get(r.headers["location"])
+    assert z.status_code == 200 and z.headers["content-disposition"].startswith("attachment")
+    import io
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(z.content)).namelist()
+    assert any(n.endswith("/afwijkingen.md") for n in names) and any(n.endswith("/bewijs/1.1.1.json") for n in names)
+    assert "Export_" in env.get(f"/audits/{aid}").text
+    # beoordeling blijft na een export aanpasbaar
+    assert env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Voldoet niet", "csrf": csrf}).status_code == 200
 
     assert "komen overeen met het manifest" in env.get(f"/audits/{aid}/verify").text
     assert env.get(f"/audits/{aid}/files/..%2F..%2F..%2Fsecret.key").status_code == 404
@@ -190,7 +188,7 @@ def test_full_flow(env):
     # overzicht en logboek
     assert "Contoso BV" in env.get("/").text
     log = env.get("/log").text
-    assert "review.saved" in log and "report.final" in log and "consent.granted" in log
+    assert "review.saved" in log and "export" in log and "consent.granted" in log
 
 
 def test_sso_login(env, monkeypatch):
@@ -301,5 +299,4 @@ def test_upload_interactive_run(env, monkeypatch):
     s.close()
     assert "160 van 160" in env.get(r.headers["location"]).text
     assert "audit.uploaded" in env.get("/log").text
-    r = env.post(f"/audits/{audit.id}/report", data={"csrf": csrf}, follow_redirects=False)
-    assert r.status_code == 303
+    assert env.post(f"/audits/{audit.id}/export", data={"csrf": csrf}).status_code == 409
