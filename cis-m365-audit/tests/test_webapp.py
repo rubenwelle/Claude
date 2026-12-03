@@ -157,8 +157,18 @@ def test_full_flow(env):
     # definitief kan nog niet
     assert env.post(f"/audits/{aid}/report", data={"final": "1", "csrf": csrf}).status_code == 409
     r = env.post(f"/audits/{aid}/report", data={"csrf": csrf}, follow_redirects=False)
-    assert "_CONCEPT.docx" in r.headers["location"]
+    assert r.headers["location"].endswith(".txt") and "Opzet-rapportage_" in r.headers["location"]
+    txt = env.get(r.headers["location"])
+    assert txt.status_code == 200 and "Risico:" in txt.text and "Aanbeveling:" in txt.text
+    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word", "documentcode": "TST_M365_Q4_2026"},
+                 follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].endswith("_CONCEPT.docx")
     assert env.get(r.headers["location"]).status_code == 200
+    r = env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word"},
+                 files={"tekst": ("rapport.txt", txt.content, "text/plain")}, follow_redirects=False)
+    assert r.status_code == 303
+    assert env.post(f"/audits/{aid}/report", data={"csrf": csrf, "kind": "word"},
+                    files={"tekst": ("x.txt", b"onzin", "text/plain")}).status_code == 400
 
     env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf})
     rv = json.loads(review_file.read_text())

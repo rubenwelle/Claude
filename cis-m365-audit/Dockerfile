@@ -18,6 +18,7 @@ COPY cisaudit ./cisaudit
 COPY webapp ./webapp
 RUN pip install --no-cache-dir -e ".[web]"
 COPY catalog ./catalog
+COPY templates ./templates
 COPY collector ./collector
 COPY setup ./setup
 COPY tests/fixtures/sample-run ./tests/fixtures/sample-run

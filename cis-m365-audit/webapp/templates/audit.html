@@ -8,8 +8,15 @@
     <p class="muted">{{ doc.benchmark.name }} v{{ doc.benchmark.version }} · {{ doc.levels|join(', ') }} · gestart door {{ a.created_by }}</p></div>
   <div class="actions">
     {% if not a.final_report_at %}
-    <form method="post" action="/audits/{{ a.id }}/report" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Conceptrapport</button></form>
-    <form method="post" action="/audits/{{ a.id }}/report" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="final" value="1"><button class="primary" {% if unreviewed %}disabled title="Nog {{ unreviewed }} controls te beoordelen"{% endif %}>Definitief rapport</button></form>
+    <form method="post" action="/audits/{{ a.id }}/report" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Tekstbestand per hoofdstuk met alleen de afwijkingen">Conceptrapport (.txt)</button></form>
+    <details class="inline"><summary class="button">Rapport (Word)</summary>
+      <form method="post" action="/audits/{{ a.id }}/report" enctype="multipart/form-data" class="card">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="word">
+        <label>Documentcode <input name="documentcode" placeholder="bijv. SHR_M365_Q4_2026"><small>Leeg = automatisch uit de klantnaam.</small></label>
+        <label>Bijgewerkt conceptrapport (.txt, optioneel) <input type="file" name="tekst" accept=".txt,text/plain"><small>Zonder bestand komen de bevindingen rechtstreeks uit de audit.</small></label>
+        <button>Word-rapport maken</button>
+        <button name="final" value="1" class="primary" {% if unreviewed %}disabled title="Nog {{ unreviewed }} controls te beoordelen"{% endif %}>Definitief rapport</button>
+      </form></details>
     {% else %}<span class="tag ok">Definitief {{ a.final_report_at|local }}</span>{% endif %}
     <a class="button" href="/audits/{{ a.id }}/verify">Bewijs controleren</a>
   </div>
