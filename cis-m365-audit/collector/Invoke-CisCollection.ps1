@@ -44,7 +44,7 @@ param(
     [switch] $SkipSharePoint,
     # Intern: één onderdeel (Teams, SharePoint) in een eigen pwsh-proces draaien, in een bestaande runmap.
     # Voorkomt conflicten tussen de MSAL-versies die de modules van Graph, Exchange, Teams en SharePoint meebrengen.
-    [ValidateSet('Teams', 'SharePoint')] [string] $OnlySection,
+    [ValidateSet('Exchange', 'Teams', 'SharePoint')] [string] $OnlySection,
     [string] $RunDirectory,
     [string] $TenantId,
     [string] $SpoAdminUrl
@@ -73,13 +73,16 @@ function Get-IsoNow { (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss
 
 function Get-CisErrorText($ErrorRecord) {
     <# Foutmelding met de uitleg uit het Graph-antwoord (code + message), en een Nederlandse hint bij bekende oorzaken. #>
-    $msg = $ErrorRecord.Exception.Message
-    $body = "$($ErrorRecord.ErrorDetails.Message)"
-    if ($body) {
+    # Invoke-MgGraphRequest zet het hele HTTP-antwoord (verzoek, headers, body) in de melding; alleen de eerste
+    # regel en de JSON-fout uit de body zijn nuttig.
+    $full = "$($ErrorRecord.Exception.Message)`n$($ErrorRecord.ErrorDetails.Message)"
+    $msg = ($ErrorRecord.Exception.Message -split "`r?`n")[0].Trim()
+    $m = [regex]::Match($full, '(?s)\{\s*"error"\s*:.*\}')
+    if ($m.Success) {
         try {
-            $e = ($body | ConvertFrom-Json -ErrorAction Stop).error
-            if ($e.message) { $msg = "$msg $($e.code): $($e.message)" }
-        } catch { $msg = "$msg $($body.Substring(0, [Math]::Min(300, $body.Length)))" }
+            $e = ($m.Value | ConvertFrom-Json -ErrorAction Stop).error
+            if ($e.code -or $e.message) { $msg = "$msg $($e.code): $($e.message)" }
+        } catch { }
     }
     if ($msg -match 'P2|Premium|Governance|license|licen') {
         $msg += ' [Waarschijnlijk ontbreekt de licentie Entra ID P2 / ID Governance in deze tenant; beoordeel handmatig.]'
@@ -110,17 +113,21 @@ function Invoke-CisSectionProcess([string] $Section) {
     if ($ConfigPath) { $a += '-ConfigPath', (Resolve-Path $ConfigPath).Path }
     else { $a += '-TenantDomain', $cfg.tenantDomain, '-Customer', $cfg.customer }
     if ($isInteractive) { $a += '-Interactive'; if ($cfg.account) { $a += '-Account', $cfg.account } }
+    if ($SkipExchange) { $a += '-SkipExchange' }
+    if ($SkipCompliance) { $a += '-SkipCompliance' }
     $oldPw = $env:CIS_CERT_PASSWORD
     if ($CertificatePassword) { $env:CIS_CERT_PASSWORD = $CertificatePassword }
     try {
-        & (Get-Process -Id $PID).Path @a | ForEach-Object { Write-Host $_ }
+        # Eigen proces in hetzelfde consolevenster (geen omgeleide uitvoer), zodat de aanmeldvensters een venster hebben
+        $quoted = $a | ForEach-Object { if ("$_" -match '[\s"]') { '"' + ("$_" -replace '"', '\"') + '"' } else { "$_" } }
+        Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList ($quoted -join ' ') -NoNewWindow -Wait | Out-Null
     } finally { $env:CIS_CERT_PASSWORD = $oldPw }
     if (Test-Path $partLog) {
         foreach ($e in (Get-Content $partLog -Raw | ConvertFrom-Json).datasets) { $log.Add($e) }
         Remove-Item $partLog -Force
     } else {
         $log.Add([ordered]@{ dataset = "$($Section.ToLower()).*"; source = "apart pwsh-proces ($Section)"; success = $false
-            error = "Het $Section-proces gaf geen resultaat (exitcode $LASTEXITCODE)" })
+            error = "Het $Section-proces gaf geen resultaat" })
     }
 }
 
@@ -330,9 +337,27 @@ Save-Dataset 'dns.records' 'TXT <domein> en TXT _dmarc.<domein> (publieke DNS)' 
     $out
 }
 Remove-CisSession Disconnect-MgGraph
+}  # einde: niet -OnlySection
+
+# Exchange Online en Security & Compliance in een eigen pwsh-proces: de Graph- en Exchange-modules laden
+# verschillende MSAL-versies en zitten elkaar in één proces in de weg (Graph SDK issue #3576).
+if (-not $OnlySection -and -not ($SkipExchange -and $SkipCompliance)) {
+    Write-Host 'Exchange Online en Security & Compliance (apart proces)'
+    Invoke-CisSectionProcess 'Exchange'
+}
+if ($OnlySection -eq 'Exchange' -and $isInteractive) {
+    $exoModule = Get-Module ExchangeOnlineManagement -ListAvailable | Sort-Object Version -Descending | Select-Object -First 1
+    Import-Module ExchangeOnlineManagement -ErrorAction SilentlyContinue
+    $canDisableWam = [bool](Get-Command Connect-ExchangeOnline -ErrorAction SilentlyContinue) -and
+        (Get-Command Connect-ExchangeOnline).Parameters.ContainsKey('DisableWAM')
+    if ($exoModule -and -not $canDisableWam) {
+        Write-Host ("  [let op] ExchangeOnlineManagement {0} kent -DisableWAM niet; inloggen gaat via WAM, wat in sommige terminals mislukt. " +
+            "Update met: Update-Module ExchangeOnlineManagement") -f $exoModule.Version -ForegroundColor Yellow
+    }
+}
 
 # ================================================================== Exchange Online
-if (-not $SkipExchange) {
+if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
     Write-Host 'Exchange Online'
     try {
         Import-Module ExchangeOnlineManagement
@@ -453,7 +478,7 @@ if (-not $SkipExchange) {
 }
 
 # ================================================================== Security & Compliance (Purview)
-if (-not $SkipCompliance) {
+if ($OnlySection -eq 'Exchange' -and -not $SkipCompliance) {
     Write-Host 'Security & Compliance (Purview)'
     try {
         Import-Module ExchangeOnlineManagement
@@ -482,8 +507,6 @@ if (-not $SkipCompliance) {
         Remove-CisSession Disconnect-ExchangeOnline @{ Confirm = $false }
     }
 }
-
-}  # einde: niet -OnlySection
 
 # ================================================================== Microsoft Teams (eigen pwsh-proces)
 if (-not $SkipTeams -and -not $OnlySection) {
