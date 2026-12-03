@@ -32,6 +32,8 @@ def _run_control(control: Control, raw: RawData) -> CheckResult:
     try:
         return fn(raw)
     except MissingDataset as e:
+        if e.skipped:
+            return CheckResult(MANUAL, f"Handmatig beoordelen: {e.reason}", expected="Zie instructie")
         return CheckResult(ERROR, f"Gegevens niet beschikbaar: dataset '{e.name}' ({e.reason})")
     except Exception as e:  # een fout in één check mag de run niet stoppen
         return CheckResult(ERROR, f"Fout in check: {type(e).__name__}: {e}",

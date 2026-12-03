@@ -22,6 +22,11 @@ De collector logt per dienst in via de **eigen PowerShell-apps van Microsoft**:
 De rechten zijn **gedelegeerd**: de tool kan nooit meer dan het account zelf mag. Met de rol
 Global Reader is alles dus alleen-lezen, ook als een scope ruimer klinkt.
 
+Teams en SharePoint draaien elk in een eigen PowerShell-proces, omdat de modules verschillende
+versies van de Microsoft-aanmeldbibliotheek (MSAL) meebrengen die niet samen in één proces passen.
+Exchange en Security & Compliance loggen in via een browservenster in plaats van de Windows-
+aanmeldbroker (WAM), die in sommige terminals vastloopt.
+
 Je krijgt een paar keer een inlogvenster (per dienst één). MFA hoef je meestal maar één keer te
 doen, omdat de browser of Windows de aanmelding onthoudt. Er wordt geen wachtwoord opgeslagen;
 de modules houden alleen tokens in het geheugen van de PowerShell-sessie.
@@ -30,6 +35,11 @@ de modules houden alleen tokens in het geheugen van de PowerShell-sessie.
 
 1. **Een account voor de auditor** in de tenant van de klant (bijv. `audit@klant.onmicrosoft.com`)
    met MFA, en de rol **Global Reader**. Bij PIM: actief maken vóór de run.
+   Voor de toegangsbeoordelingen (5.3.2, 5.3.3) is Global Reader niet genoeg: Microsoft laat
+   beoordelingen van Entra-rollen alleen zien aan o.a. **Security Reader** (ook alleen-lezen).
+   Zonder die rol geeft `graph.accessReviews` "Forbidden" en worden die controls handmatig.
+   De PIM-gegevens (5.3.1, 5.3.4, 5.3.5) vereisen een tenant met **Entra ID P2** of ID Governance;
+   zonder die licentie antwoordt Graph met "Bad Request" en worden die controls handmatig.
 2. **Voor SharePoint (7.2.x, 7.3.x)** ook de rol **SharePoint Administrator**. De SharePoint-
    beheercmdlets accepteren Global Reader niet. Dit is geen alleen-lezen-rol; de tool voert
    alleen Get-cmdlets uit. Wil de klant dat niet, dan worden die controls handmatig.
