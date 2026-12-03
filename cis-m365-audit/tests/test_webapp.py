@@ -239,3 +239,57 @@ def test_demo_data(env):
     newest = max(s.query(Audit).all(), key=lambda a: a.created_at)
     s.close()
     assert "▲2" in env.get(f"/audits/{newest.id}").text   # verbeterd t.o.v. de vorige audit
+
+
+def _run_zip(tenant: str, extra: dict | None = None) -> bytes:
+    import io
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        run = json.loads((FIXTURE / "run.json").read_text(encoding="utf-8-sig"))
+        run.update({"tenantId": tenant, "authMode": "interactive", "account": "auditor@contoso.onmicrosoft.com", "appId": None})
+        z.writestr("run.json", json.dumps(run))
+        z.writestr("collection-log.json", (FIXTURE / "collection-log.json").read_text(encoding="utf-8-sig"))
+        for f in (FIXTURE / "raw").glob("*.json"):
+            z.writestr(f"raw\\{f.name}", f.read_bytes())  # Windows-scheidingsteken
+        z.writestr("../../evil.json", "{}")
+        z.writestr("results/findings.json", "{}")
+        for k, v in (extra or {}).items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
+def test_upload_interactive_run(env, monkeypatch):
+    monkeypatch.delenv("CIS_APP_ID")
+    from webapp import config
+    config.reset_settings()
+    csrf = login(env)
+    cid = new_customer(env, csrf)
+    page = env.get(f"/customers/{cid}").text
+    assert "Run uploaden" in page and "-Interactive -TenantDomain contoso.onmicrosoft.com" in page
+
+    def up(data, token=csrf):
+        return env.post(f"/customers/{cid}/audits/upload", data={"csrf": token},
+                        files={"file": ("run.zip", data, "application/zip")}, follow_redirects=False)
+
+    assert up(_run_zip(TENANT), token="fout").status_code == 400
+    r = up(_run_zip("99999999-0000-0000-0000-000000000000"))
+    assert r.status_code == 400 and "niet van Contoso BV" in r.text
+    assert "geen zip" in up(b"geen zip").text
+
+    r = up(_run_zip(TENANT))
+    assert r.status_code == 303, r.text
+    from webapp.db import Audit, SessionLocal
+    s = SessionLocal()
+    audit = s.query(Audit).one()
+    assert audit.status == "ready" and audit.summary["overall"]["total"] == 161
+    run_dir = Path(audit.run_dir)
+    run = json.loads((run_dir / "run.json").read_text())
+    assert run["uploadedBy"] == "A. Auditor" and run["authMode"] == "interactive"
+    assert (run_dir / "raw").is_dir() and (run_dir / "evidence" / "1.1.1.json").exists()
+    assert not (run_dir.parents[2] / "evil.json").exists() and not list(run_dir.parents[3].glob("evil.json"))
+    s.close()
+    assert "161 van 161" in env.get(r.headers["location"]).text
+    assert "audit.uploaded" in env.get("/log").text
+    r = env.post(f"/audits/{audit.id}/report", data={"csrf": csrf}, follow_redirects=False)
+    assert r.status_code == 303

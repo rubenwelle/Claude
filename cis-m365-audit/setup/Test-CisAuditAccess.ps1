@@ -62,6 +62,11 @@ $ServiceControls = [ordered]@{
 
 $perms = Get-CisRequiredPermissions
 $cfg = Get-CisAuditConfig -Path $ConfigPath
+if ($cfg.authMode -eq 'interactive') {
+    Write-Host "$($cfg.customer) gebruikt de interactieve modus (inloggen met een account van de klant); deze pre-flight geldt alleen voor de app-registratie." -ForegroundColor Yellow
+    Write-Host 'Ontbrekende rechten staan na een run in collection-log.json (dataset auth.interactive).'
+    exit 0
+}
 Write-Host "Pre-flight check voor $($cfg.customer) ($($cfg.tenantDomain)), app $($cfg.appId)" -ForegroundColor Cyan
 
 # ================================================================== certificaat

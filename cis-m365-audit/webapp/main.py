@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, Form, Request
+from fastapi import Depends, FastAPI, File, Form, Request, UploadFile
 from starlette.exceptions import HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -25,6 +25,7 @@ from . import entra
 from .config import settings
 from .db import Audit, AuditLog, Customer, Job, Review, SessionLocal, User, log_action, utcnow
 from .reviews import sync_review_file
+from .upload import UploadError, import_run_zip
 from .security import (COOKIE, clear_failures, create_session, delete_session, get_session, hash_password,
                        record_failure, too_many_failures, verify_password)
 
@@ -368,6 +369,29 @@ def customer_audit(cid: int, csrf: str = Form(""), sess=Depends(current), db=Dep
     check_csrf(sess, csrf)
     job = _queue(db, sess, _customer(db, cid), "audit")
     return RedirectResponse(f"/jobs/{job.id}", status_code=303)
+
+
+@app.post("/customers/{cid}/audits/upload")
+async def customer_audit_upload(cid: int, file: UploadFile = File(...), csrf: str = Form(""),
+                                sess=Depends(current), db=Depends(get_db)):
+    """Run die de auditor zelf heeft opgehaald met een account van de klant (Start-CisAudit.ps1 -Interactive)."""
+    check_csrf(sess, csrf)
+    c = _customer(db, cid)
+    if c.slug.startswith("contoso-demo"):
+        raise HTTPException(400, "Dit is een democlient met voorbeelddata; daarvoor kun je geen run uploaden.")
+    data = await file.read()
+    audit = Audit(customer_id=c.id, created_by=who(sess), status="running")
+    db.add(audit)
+    db.flush()
+    try:
+        run_dir, summary = import_run_zip(data, c, settings().runs_dir / c.slug / f"audit-{audit.id}", who(sess))
+    except UploadError as ex:
+        db.rollback()
+        raise HTTPException(400, str(ex))
+    audit.run_dir, audit.summary, audit.status, audit.finished_at = str(run_dir), summary, "ready", utcnow()
+    log_action(db, who(sess), "audit.uploaded", f"{file.filename} ({len(data)} bytes)", c.id)
+    db.commit()
+    return RedirectResponse(f"/audits/{audit.id}", status_code=303)
 
 
 @app.get("/jobs/{jid}", response_class=HTMLResponse)

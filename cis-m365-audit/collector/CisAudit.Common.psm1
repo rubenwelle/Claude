@@ -5,13 +5,41 @@
 #>
 
 function Get-CisAuditConfig {
-    param([Parameter(Mandatory)] [string] $Path)
+    <#
+        authMode "app" (standaard): app-registratie met certificaat (app-only).
+        authMode "interactive": de auditor logt zelf in met gebruikersnaam, wachtwoord en MFA
+        via Microsofts eigen PowerShell-apps; appId en certificaat zijn dan niet nodig.
+    #>
+    param([Parameter(Mandatory)] [string] $Path, [switch] $Interactive)
     $cfg = Get-Content $Path -Raw | ConvertFrom-Json
-    foreach ($k in 'customer', 'tenantId', 'tenantDomain', 'appId') {
-        if (-not $cfg.$k) { throw "Tenantconfiguratie mist '$k' ($Path)" }
+    if ($Interactive) { $cfg | Add-Member -NotePropertyName authMode -NotePropertyValue 'interactive' -Force }
+    return (Complete-CisAuditConfig -Config $cfg -Source $Path)
+}
+
+function New-CisInteractiveConfig {
+    <# Tenantconfiguratie voor een interactieve run zonder configbestand. #>
+    param([Parameter(Mandatory)] [string] $TenantDomain, [string] $Customer, [string] $Account,
+          [string] $SpoAdminUrl, [string[]] $Levels = @('L1', 'L2'), [string] $LicenseProfile = 'E5')
+    $cfg = [pscustomobject]@{
+        customer = $(if ($Customer) { $Customer } else { $TenantDomain }); tenantId = $null; tenantDomain = $TenantDomain
+        authMode = 'interactive'; account = $Account; spoAdminUrl = $SpoAdminUrl; fabric = $false
+        levels = $Levels; licenseProfile = $LicenseProfile
     }
-    if (-not $cfg.certificateThumbprint -and -not $cfg.certificatePath) {
-        throw "Tenantconfiguratie mist 'certificateThumbprint' of 'certificatePath' ($Path)"
+    return (Complete-CisAuditConfig -Config $cfg -Source 'opdrachtregel')
+}
+
+function Complete-CisAuditConfig {
+    param([Parameter(Mandatory)] $Config, [string] $Source)
+    $cfg = $Config
+    if (-not $cfg.PSObject.Properties['authMode'] -or -not $cfg.authMode) { $cfg | Add-Member -NotePropertyName authMode -NotePropertyValue 'app' -Force }
+    if ($cfg.authMode -notin 'app', 'interactive') { throw "Onbekende authMode '$($cfg.authMode)' ($Source); kies 'app' of 'interactive'" }
+    if (-not $cfg.PSObject.Properties['account']) { $cfg | Add-Member -NotePropertyName account -NotePropertyValue $null }
+    $required = if ($cfg.authMode -eq 'app') { 'customer', 'tenantId', 'tenantDomain', 'appId' } else { 'customer', 'tenantDomain' }
+    foreach ($k in $required) {
+        if (-not $cfg.$k) { throw "Tenantconfiguratie mist '$k' ($Source)" }
+    }
+    if ($cfg.authMode -eq 'app' -and -not $cfg.certificateThumbprint -and -not $cfg.certificatePath) {
+        throw "Tenantconfiguratie mist 'certificateThumbprint' of 'certificatePath' ($Source)"
     }
     if (-not $cfg.PSObject.Properties['spoAdminUrl'] -or -not $cfg.spoAdminUrl) {
         $prefix = ($cfg.tenantDomain -split '\.')[0]
@@ -80,4 +108,10 @@ function Get-CisRequiredPermissions {
     Get-Content (Join-Path $PSScriptRoot '..' 'setup' 'permissions.json') -Raw | ConvertFrom-Json
 }
 
-Export-ModuleMember -Function Get-CisAuditConfig, Get-CisAuditCertificate, Get-CisAppToken, Get-CisTokenClaims, Get-CisRequiredPermissions
+function Get-CisGraphDelegatedScopes {
+    <# Gedelegeerde Graph-scopes voor de interactieve modus: dezelfde namen als de applicatierechten. #>
+    $graph = (Get-CisRequiredPermissions).resources | Where-Object { $_.appId -eq '00000003-0000-0000-c000-000000000000' }
+    @($graph.applicationPermissions | ForEach-Object { $_.value })
+}
+
+Export-ModuleMember -Function Get-CisAuditConfig, New-CisInteractiveConfig, Complete-CisAuditConfig, Get-CisGraphDelegatedScopes, Get-CisAuditCertificate, Get-CisAppToken, Get-CisTokenClaims, Get-CisRequiredPermissions

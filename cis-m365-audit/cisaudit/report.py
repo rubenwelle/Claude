@@ -94,6 +94,12 @@ def _heading(doc, text, level):
         return p
 
 
+def _access(run: dict) -> str:
+    if run.get("authMode") == "interactive":
+        return f"Ingelogd met account van de klant: {run.get('account') or 'onbekend'} (gedelegeerd, met MFA)"
+    return f"App-registratie met certificaat (app-ID {run['appId']})" if run.get("appId") else "-"
+
+
 def _fmt_date(iso):
     try:
         return datetime.fromisoformat(iso.replace("Z", "+00:00")).strftime("%d-%m-%Y")
@@ -133,6 +139,7 @@ def build_word(run_dir: Path, out: Path, doc_findings: dict, items: list[dict], 
         ["Niveaus", ", ".join(doc_findings["levels"])],
         ["Gegevens opgehaald", _fmt_date(run.get("finishedAt") or run.get("startedAt"))],
         ["Uitgevoerd door", run.get("operator")],
+        ["Toegang", _access(run)],
         ["Beoordeeld door", ", ".join(sorted({i["reviewer"] for i in items if i.get("reviewer")})) or "-"],
     ])
 

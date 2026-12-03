@@ -1,0 +1,95 @@
+# Audit zonder enterprise app: inloggen met een account van de klant
+
+Naast de standaardmanier (een app-registratie met certificaat in de tenant van de klant) kun je
+een audit ook draaien door zelf in te loggen met een **account van de klant**: gebruikersnaam,
+wachtwoord en MFA, in het gewone Microsoft-inlogvenster. Er is dan geen eigen app-registratie,
+geen certificaat en geen rol op een service principal nodig.
+
+De app-registratie blijft de standaard. Deze modus is bedoeld voor klanten die geen app willen
+toelaten, of voor een snelle eenmalige audit.
+
+## Hoe het werkt
+
+De collector logt per dienst in via de **eigen PowerShell-apps van Microsoft**:
+
+| Dienst | Module | App van Microsoft |
+|---|---|---|
+| Microsoft Graph (Entra, Intune, beleid) | Microsoft.Graph.Authentication | Microsoft Graph Command Line Tools |
+| Exchange Online, Security & Compliance | ExchangeOnlineManagement | Exchange Online PowerShell |
+| Teams | MicrosoftTeams | Microsoft Teams PowerShell |
+| SharePoint / OneDrive | Microsoft.Online.SharePoint.PowerShell (alleen Windows) | SharePoint Online Management Shell |
+
+De rechten zijn **gedelegeerd**: de tool kan nooit meer dan het account zelf mag. Met de rol
+Global Reader is alles dus alleen-lezen, ook als een scope ruimer klinkt.
+
+Je krijgt een paar keer een inlogvenster (per dienst één). MFA hoef je meestal maar één keer te
+doen, omdat de browser of Windows de aanmelding onthoudt. Er wordt geen wachtwoord opgeslagen;
+de modules houden alleen tokens in het geheugen van de PowerShell-sessie.
+
+## Wat de klant moet regelen
+
+1. **Een account voor de auditor** in de tenant van de klant (bijv. `audit@klant.onmicrosoft.com`)
+   met MFA, en de rol **Global Reader**. Bij PIM: actief maken vóór de run.
+2. **Voor SharePoint (7.2.x, 7.3.x)** ook de rol **SharePoint Administrator**. De SharePoint-
+   beheercmdlets accepteren Global Reader niet. Dit is geen alleen-lezen-rol; de tool voert
+   alleen Get-cmdlets uit. Wil de klant dat niet, dan worden die controls handmatig.
+3. **Eenmalig toestemming voor Microsoft Graph Command Line Tools** door een Global
+   Administrator. Een Global Reader mag zelf geen toestemming geven voor beheerrechten zoals
+   `Policy.Read.All`. Maak de link met:
+
+   ```powershell
+   ./setup/Get-CisGraphConsentLink.ps1 -TenantDomain klant.onmicrosoft.com
+   ```
+
+   De beheerder opent de link, logt in en klikt op Accepteren. Daarna komt een foutpagina op
+   `http://localhost`; dat is normaal. Staat er `admin_consent=True` in de adresbalk, dan is het
+   gelukt. Zonder deze stap kan het inloggen wel, maar ontbreken er Graph-gegevens (de collector
+   meldt welke scopes ontbreken, en ze staan in `collection-log.json` bij `auth.interactive`).
+   Intrekken: Entra > Enterprise-applicaties > Microsoft Graph Command Line Tools > Machtigingen.
+4. **Conditional Access**: beleid dat een beheerd of compliant apparaat eist, of alleen inloggen
+   vanaf bepaalde locaties toestaat, kan het inloggen vanaf jouw pc blokkeren. Laat de klant
+   het auditaccount daarvoor zo nodig uitzonderen of een toegestane locatie gebruiken.
+
+Fabric/Power BI (9.1.x) wordt in deze modus niet opgehaald; beoordeel die controls handmatig.
+
+## Uitvoeren (Windows aanbevolen)
+
+Eenmalig de modules installeren (PowerShell 7):
+
+```powershell
+Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams, Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser
+```
+
+Daarna per klant:
+
+```powershell
+./Start-CisAudit.ps1 -Interactive -TenantDomain klant.onmicrosoft.com -Customer "Klant BV" -Account audit@klant.onmicrosoft.com
+```
+
+Of met een tenantconfiguratie (handig als je dezelfde klant vaker doet):
+
+```powershell
+./setup/New-CisTenantConfig.ps1 -Customer "Klant BV" -TenantDomain klant.onmicrosoft.com -Interactive -Account audit@klant.onmicrosoft.com
+./Start-CisAudit.ps1 -ConfigPath ./config/tenants/klant-bv.json
+```
+
+Na afloop staan in `runs/` de runmap en een **zip** met de ruwe gegevens. Is Python aanwezig, dan
+worden de checks meteen uitgevoerd en staat `review/beoordeling.xlsx` klaar. Anders (of als je
+liever in de webapp werkt): upload de zip in de webapp bij de klant, onder **Audits > Zonder
+enterprise app: run uploaden**. De webapp controleert of de run bij de tenant van de klant hoort en
+maakt de checks, het bewijs en de screenshots opnieuw.
+
+Op Linux werken Graph, Exchange, Security & Compliance en Teams ook (er opent een browser), maar
+SharePoint niet: daarvoor bestaat de Microsoft-module alleen voor Windows. Die controls worden
+dan handmatig.
+
+## In het rapport
+
+Onder "Toegang" staat het account waarmee is ingelogd en dat de toegang gedelegeerd was, met MFA.
+Bij een app-run staat daar de app-ID.
+
+## Na de audit
+
+Haal de rollen van het auditaccount weg of blokkeer het account. De toestemming voor Microsoft
+Graph Command Line Tools mag blijven staan (zonder ingelogd account doet die niets), maar kan ook
+worden ingetrokken.
