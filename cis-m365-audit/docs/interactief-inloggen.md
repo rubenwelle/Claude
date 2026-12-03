@@ -52,6 +52,22 @@ de modules houden alleen tokens in het geheugen van de PowerShell-sessie.
 
 Fabric/Power BI (9.1.x) wordt in deze modus niet opgehaald; beoordeel die controls handmatig.
 
+## Gevraagde Graph-scopes
+
+Precies deze gedelegeerde scopes worden gevraagd (lijst `interactive.graphScopes` in
+`setup/permissions.json`, ook gebruikt voor de toestemmingslink):
+
+RoleManagement.Read.Directory, RoleManagementPolicy.Read.Directory, RoleEligibilitySchedule.Read.Directory,
+User.Read.All, Group.Read.All, Directory.Read.All, Domain.Read.All, Application.Read.All, Policy.Read.All,
+Policy.Read.DeviceConfiguration, DeviceManagementConfiguration.Read.All, DeviceManagementServiceConfig.Read.All,
+AccessReview.Read.All, AuditLog.Read.All, UserAuthenticationMethod.Read.All, OrgSettings-Forms.Read.All,
+OrgSettings-AppsAndServices.Read.All
+
+Gevolg: SharePointTenantSettings.Read.All en OnPremDirectorySynchronization.Read.All zitten er niet in.
+Daardoor krijgen 1.3.2 (idle session timeout), 7.2.1, 7.2.3, 7.2.5, 7.2.6 (SharePoint via Graph) en
+5.1.8.1 (password hash sync, alleen bij hybride) geen data; die worden handmatig beoordeeld.
+
+
 ## Uitvoeren (Windows aanbevolen)
 
 Eenmalig de modules installeren (PowerShell 7):
