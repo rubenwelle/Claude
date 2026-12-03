@@ -251,7 +251,16 @@ def test_house_template_report(run):
     text = _all_text(d)
     assert "{{" not in text
     assert "Contoso" in text and "A. Auditor" in text and "CON_M365_Q4_2026" in text and res["excel"].name in text
-    assert "RT-001" in text and "Risico:" in text and "Aanbeveling:" in text and "[INSERT POC]" in text
+    assert "RT-001" in text and "[INSERT POC]" in text and "Beschrijving:" not in text
+    first = next(t for t in d.tables if t.rows[0].cells[0].text == "RT-001")
+    rows = {r.cells[1].text: r.cells[2].text for r in first.rows}
+    assert "Customer Lockbox staat uit" in rows["Risico"] and rows["Aanbeveling"] and "CIS 1.1.1" in rows["Samenvatting"]
+    from docx.oxml.ns import qn
+    heads = [p for p in d.paragraphs if p.style.style_id == "Kop3"]
+    assert len(heads) >= 2 and heads[1]._p.pPr.find(qn("w:pageBreakBefore")) is not None
+    sdt = d.element.body.find(".//" + qn("w:sdt"))
+    toc = "".join(t.text or "" for t in sdt.iter(qn("w:t")))
+    assert "5.1.1 Microsoft 365 Admin Center" in toc and "Microsoft 365 Defender" not in toc.split("5.1.1")[0]
     assert "CIS 1.1.1 Ensure Administrative accounts are cloud-only" in text
     # bevindingen uit een met de hand bijgewerkt conceptrapport
     txt = build_text_report(run).read_text(encoding="utf-8").replace("Customer Lockbox staat uit.", "Lockbox: handmatig aangepast.")
