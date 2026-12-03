@@ -131,15 +131,11 @@ def _set_fill(cell_el, impact):
         rpr.append(rpr.makeelement(qn("w:color"), {qn("w:val"): color}))
 
 
-def _fill_samenvatting(p_proto, chapter: Chapter):
-    """Vervangt de alinea met {{b.samenvatting}} door de tekstblokken van het hoofdstuk."""
-    blocks: list[tuple[str, bool]] = [("Beschrijving:", True), (chapter.intro, False), ("", False)]
-    blocks += [(line, False) for line in chapter.cis_lines]
-    blocks += [("", False), ("Risico:", True), (chapter.risk, False), ("", False),
-               ("Aanbeveling:", True), (chapter.advice, False)]
+def _fill_lines(p_proto, lines: list[str]):
+    """Vervangt de alinea met een plaatshouder door één alinea per regel (zelfde opmaak)."""
     parent = p_proto.getparent()
     idx = parent.index(p_proto)
-    for i, (text, bold) in enumerate(blocks):
+    for i, text in enumerate(lines):
         p = copy.deepcopy(p_proto)
         nodes = _texts(p)
         for t in nodes[1:]:
@@ -147,16 +143,231 @@ def _fill_samenvatting(p_proto, chapter: Chapter):
         if nodes:
             nodes[0].text = text
             nodes[0].set(XML_SPACE, "preserve")
-            run = nodes[0].getparent()
-            rpr = run.find(qn("w:rPr"))
-            if bold:
-                if rpr is None:
-                    rpr = run.makeelement(qn("w:rPr"), {})
-                    run.insert(0, rpr)
-                if rpr.find(qn("w:b")) is None:
-                    rpr.append(rpr.makeelement(qn("w:b"), {}))
         parent.insert(idx + i, p)
     parent.remove(p_proto)
+
+
+PPR_ORDER = ["pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr", "widowControl", "numPr",
+             "suppressLineNumbers", "pBdr", "shd", "tabs", "suppressAutoHyphens", "kinsoku", "wordWrap",
+             "overflowPunct", "topLinePunct", "autoSpaceDE", "autoSpaceDN", "bidi", "adjustRightInd", "snapToGrid",
+             "spacing", "ind", "contextualSpacing", "mirrorIndents", "suppressOverlap", "jc", "textDirection",
+             "textAlignment", "textboxTightWrap", "outlineLvl", "divId", "cnfStyle", "rPr", "sectPr", "pPrChange"]
+TRPR_ORDER = ["cnfStyle", "divId", "gridBefore", "gridAfter", "wBefore", "wAfter", "cantSplit", "trHeight",
+              "tblHeader", "tblCellSpacing", "jc", "hidden", "ins", "del", "trPrChange"]
+
+
+def _ordered_child(parent, tag, order):
+    """Geeft het kind-element tag (zonder 'w:'), en maakt het op de schema-volgorde aan als het ontbreekt."""
+    el = parent.find(qn("w:" + tag))
+    if el is not None:
+        return el
+    el = parent.makeelement(qn("w:" + tag), {})
+    pos = order.index(tag)
+    for i, child in enumerate(parent):
+        name = child.tag.split("}")[-1]
+        if name in order and order.index(name) > pos:
+            parent.insert(i, el)
+            return el
+    parent.append(el)
+    return el
+
+
+def _set_ppr(p, tag):
+    ppr = p.find(qn("w:pPr"))
+    if ppr is None:
+        ppr = p.makeelement(qn("w:pPr"), {})
+        p.insert(0, ppr)
+    return _ordered_child(ppr, tag.removeprefix("w:"), PPR_ORDER)
+
+
+def _set_trpr(tr, tag):
+    trpr = tr.find(qn("w:trPr"))
+    if trpr is None:
+        trpr = tr.makeelement(qn("w:trPr"), {})
+        tr.insert(0, trpr)
+    return _ordered_child(trpr, tag, TRPR_ORDER)
+
+
+# ------------------------------------------------------------------------------------------------ inhoudsopgave
+TOC_LEVEL = {"Heading1Numbered": 1, "Kop1": 1, "Appendix": 1, "Kop2": 2, "Heading2Numbered": 2, "Kop3": 3,
+             "Heading3Numbered": 3}
+
+
+def _style(p):
+    ppr = p.find(qn("w:pPr"))
+    st = ppr.find(qn("w:pStyle")) if ppr is not None else None
+    return st.get(qn("w:val")) if st is not None else None
+
+
+def _headings(body):
+    """(alinea, niveau, nummer, tekst) voor alle koppen in de inhoudsopgave, met het nummer zoals Word het toont."""
+    out, h1, h2, h3, app = [], 0, 0, 0, 0
+    for p in body.iter(W_P):
+        st = _style(p)
+        lvl = TOC_LEVEL.get(st)
+        text = "".join(t.text or "" for t in _texts(p)).strip()
+        if not lvl or not text:
+            continue
+        if st == "Appendix":
+            app += 1
+            out.append((p, 1, f"APPENDIX {chr(64 + app)}.", text))
+        elif lvl == 1:
+            h1, h2, h3 = h1 + 1, 0, 0
+            out.append((p, 1, f"{h1}.", text))
+        elif lvl == 2:
+            h2, h3 = h2 + 1, 0
+            out.append((p, 2, "", text))  # nummer staat in de koptekst zelf ("1.1 Resultaten")
+        else:
+            h3 += 1
+            out.append((p, 3, f"{h1}.{max(h2, 1)}.{h3}", text))
+    return out
+
+
+def _bookmark(p, name, bid):
+    start = p.makeelement(qn("w:bookmarkStart"), {qn("w:id"): str(bid), qn("w:name"): name})
+    end = p.makeelement(qn("w:bookmarkEnd"), {qn("w:id"): str(bid)})
+    ppr = p.find(qn("w:pPr"))
+    (ppr.addnext if ppr is not None else (lambda e: p.insert(0, e)))(start)
+    p.append(end)
+
+
+def _run(p, text=None, tab=False, fld=None, instr=None):
+    r = p.makeelement(qn("w:r"), {})
+    if tab:
+        r.append(r.makeelement(qn("w:tab"), {}))
+    if fld:
+        r.append(r.makeelement(qn("w:fldChar"), {qn("w:fldCharType"): fld}))
+    if instr is not None:
+        it = r.makeelement(qn("w:instrText"), {})
+        it.text = instr
+        it.set(XML_SPACE, "preserve")
+        r.append(it)
+    if text is not None:
+        t = r.makeelement(qn("w:t"), {})
+        t.text = text
+        t.set(XML_SPACE, "preserve")
+        r.append(t)
+    return r
+
+
+def rebuild_toc(doc, pages: dict[str, int] | None = None) -> bool:
+    """Bouwt de inhoudsopgave opnieuw op uit de koppen van het rapport: elke regel is een link naar de kop met een
+    PAGEREF-veld voor het paginanummer. Geeft False als het document geen inhoudsopgave heeft."""
+    body = doc.element.body
+    sdt = next((s for s in body.iter(qn("w:sdt")) if s.find(".//" + qn("w:docPartGallery")) is not None
+                and "TOC" in "".join(x.text or "" for x in s.iter(qn("w:instrText")))), None)
+    if sdt is None:
+        return False
+    content = sdt.find(qn("w:sdtContent"))
+    entries = [p for p in content.findall(W_P) if (_style(p) or "").startswith("Inhopg")]
+    if not entries:
+        return False
+    protos = {}
+    for p in entries:
+        protos.setdefault(_style(p), p)
+    # oude _Toc-bladwijzers weg (ook de gekopieerde dubbele), daarna nieuwe op elke kop
+    for tag in ("w:bookmarkStart", "w:bookmarkEnd"):
+        for b in list(body.iter(qn(tag))):
+            if tag == "w:bookmarkStart" and not (b.get(qn("w:name")) or "").startswith("_Toc"):
+                continue
+            if tag == "w:bookmarkEnd":
+                bid = b.get(qn("w:id"))
+                if any(s.get(qn("w:id")) == bid and not (s.get(qn("w:name")) or "").startswith("_Toc")
+                       for s in body.iter(qn("w:bookmarkStart"))):
+                    continue
+            b.getparent().remove(b)
+    heads = _headings(body)
+    insert_at = content.index(entries[0])
+    last = entries[-1]
+    for p in entries:
+        content.remove(p)
+    for i, (hp, lvl, num, text) in enumerate(heads):
+        name = f"_TocCis{i + 1:04d}"
+        _bookmark(hp, name, 90000 + i)
+        # niveau 3 als ingesprongen niveau-2-regel: dezelfde tabstop voor het paginanummer
+        style = "Inhopg1" if lvl == 1 else "Inhopg2"
+        proto = protos.get(style)
+        if proto is None:
+            proto = next(iter(protos.values()))
+        p = copy.deepcopy(proto)
+        for child in list(p):
+            if child.tag != qn("w:pPr"):
+                p.remove(child)
+        if lvl == 3:
+            _set_ppr(p, "w:ind").set(qn("w:left"), "440")
+        if i == 0:  # begin van het TOC-veld
+            p.append(_run(p, fld="begin"))
+            p.append(_run(p, instr=' TOC \\o "1-3" \\h \\z \\u '))
+            p.append(_run(p, fld="separate"))
+        link = p.makeelement(qn("w:hyperlink"), {qn("w:anchor"): name, qn("w:history"): "1"})
+        if num and lvl == 1:
+            link.append(_run(p, num))
+            link.append(_run(p, tab=True))
+        link.append(_run(p, f"{num} {text}" if num and lvl == 3 else text))
+        link.append(_run(p, tab=True))
+        link.append(_run(p, fld="begin"))
+        link.append(_run(p, instr=f" PAGEREF {name} \\h "))
+        link.append(_run(p, fld="separate"))
+        link.append(_run(p, str((pages or {}).get(name, ""))))
+        link.append(_run(p, fld="end"))
+        p.append(link)
+        if i == len(heads) - 1:
+            p.append(_run(p, fld="end"))
+        content.insert(insert_at + i, p)
+    # het oorspronkelijke einde van het veld stond in de laatste regel of een losse alinea erna
+    for p in content.findall(W_P):
+        if p in [x for x in content.findall(W_P)][insert_at:insert_at + len(heads)]:
+            continue
+        for r in list(p.findall(qn("w:r"))):
+            fc = r.find(qn("w:fldChar"))
+            if fc is not None and fc.get(qn("w:fldCharType")) == "end":
+                p.remove(r)
+    return True
+
+
+def _dedupe_para_ids(doc):
+    """Gekopieerde alinea's hebben dezelfde w14:paraId; Word wil die uniek. Dubbele worden weggelaten."""
+    w14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
+    seen = set()
+    for p in doc.element.body.iter(W_P, W_TR):
+        pid = p.get(w14 + "paraId")
+        if pid is None:
+            continue
+        if pid in seen:
+            p.attrib.pop(w14 + "paraId", None)
+            p.attrib.pop(w14 + "textId", None)
+        else:
+            seen.add(pid)
+
+
+def _page_numbers(docx: Path) -> dict[str, int]:
+    """Paginanummers van de koppen via LibreOffice (PDF) en pdftotext, als die beschikbaar zijn."""
+    import shutil
+    import subprocess
+    import tempfile
+    if not (shutil.which("soffice") and shutil.which("pdftotext")):
+        return {}
+    doc = Document(str(docx))
+    heads = _headings(doc.element.body)
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", tmp, str(docx)],
+                           check=True, capture_output=True, timeout=180)
+            pdf = Path(tmp) / (docx.stem + ".pdf")
+            txt = subprocess.run(["pdftotext", "-layout", str(pdf), "-"], check=True, capture_output=True,
+                                 timeout=60).stdout.decode("utf-8", "replace")
+        except Exception:
+            return {}
+    pages = [re.sub(r"\s+", " ", pg) for pg in txt.split("\f")]
+    out, start = {}, 3  # na voorblad, versiebeheer en inhoudsopgave
+    for i, (_, lvl, num, text) in enumerate(heads):
+        needle = re.sub(r"\s+", " ", text)
+        for n in range(start, len(pages)):
+            if needle in pages[n]:
+                out[f"_TocCis{i + 1:04d}"] = n + 1
+                start = n
+                break
+    return out
 
 
 # ------------------------------------------------------------------------------------------------ rapport
@@ -194,41 +405,56 @@ def build_template_report(out: Path, chapters: list[Chapter], values: dict[str, 
             between.append(tbl)
             tbl = tbl.getnext()
         anchor = head
-        for c in chapters:
+        for n, c in enumerate(chapters):
+            fills = {"{{b.samenvatting}}": [c.intro, "", *c.cis_lines] if c.intro else list(c.cis_lines),
+                     "{{b.risico}}": [c.risk], "{{b.aanbeveling}}": [c.advice]}
             for proto in [head, *between, tbl]:
                 el = copy.deepcopy(proto)
+                if el.tag == W_P and n > 0 and proto is head:
+                    _set_ppr(el, "w:pageBreakBefore")  # elke bevinding op een eigen pagina
                 for p in list(el.iter(W_P)) if el.tag != W_P else [el]:
-                    if "{{b.samenvatting}}" in _text(p):
-                        _fill_samenvatting(p, c)
+                    key = next((k for k in fills if k in _text(p)), None)
+                    if key:
+                        _fill_lines(p, fills[key])
                         continue
                     for k, v in (("{{b.titel}}", c.title), ("{{b.ref}}", c.number), ("{{b.impact}}", c.impact),
                                  ("{{b.systeem}}", values.get("systeem", ""))):
                         replace_in_paragraph(p, k, v)
                 if el.tag == W_TBL:
-                    first_row = next(el.iter(W_TR))
+                    rows = list(el.iter(W_TR))
+                    if len(rows) > 1:  # POC-rij niet los op de volgende pagina
+                        for p in rows[-2].iter(W_P):
+                            _set_ppr(p, "w:keepNext")
+                        _set_trpr(rows[-1], "cantSplit")
+                    first_row = rows[0]
                     cells = list(first_row.iter(qn("w:tc")))
                     if cells:
                         _set_fill(cells[-1], c.impact)
                 anchor.addnext(el)
                 anchor = el
-            if between:  # witregel na de tabel, zoals tussen kop en tabel
-                spacer = copy.deepcopy(between[0])
-                anchor.addnext(spacer)
-                anchor = spacer
         for el in [head, *between, tbl]:
             el.getparent().remove(el)
 
     mapping.update({f"{{{{{k}}}}}": v for k, v in values.items()})
     replace_everywhere(doc, mapping)
 
-    # inhoudsopgave en paginanummers bijwerken bij openen
-    settings = doc.settings.element
-    if settings.find(qn("w:updateFields")) is None:
-        uf = settings.makeelement(qn("w:updateFields"), {qn("w:val"): "true"})
-        settings.append(uf)
     doc.core_properties.title = f"M365 configuratiereview {values.get('klant', '')}".strip()
     out.parent.mkdir(parents=True, exist_ok=True)
+    settings = doc.settings.element
+    for uf in settings.findall(qn("w:updateFields")):
+        settings.remove(uf)
+    has_toc = rebuild_toc(doc)
+    _dedupe_para_ids(doc)
     doc.save(str(out))
+    if has_toc:
+        # paginanummers invullen; lukt dat niet (geen LibreOffice), dan werkt Word ze bij het openen bij
+        pages = _page_numbers(out)
+        doc = Document(str(out))
+        rebuild_toc(doc, pages)
+        if not pages:
+            settings = doc.settings.element
+            settings.append(settings.makeelement(qn("w:updateFields"), {qn("w:val"): "true"}))
+        doc.save(str(out))
     return out
 
 
