@@ -288,6 +288,27 @@ Save-Dataset 'graph.subscribedSkus' 'GET /v1.0/subscribedSkus' {
 Save-Dataset 'graph.groups' 'GET /v1.0/groups (Microsoft 365-groepen)' {
     Invoke-Graph "/v1.0/groups?`$filter=groupTypes/any(c:c eq 'Unified')&`$select=id,displayName,visibility,createdDateTime&`$top=999"
 }
+Save-Dataset 'graph.thirdPartyStorage' 'GET /v1.0/servicePrincipals (appId c1f33bc0-..., Microsoft 365 on the web: opslag bij derden)' {
+    # 1.3.7: de instelling in het admin center zet deze service principal aan/uit; ontbreekt hij, dan staat de optie aan
+    , @(Invoke-Graph "/v1.0/servicePrincipals?`$filter=appId eq 'c1f33bc0-bdb4-4248-ba9b-096807ddb43e'&`$select=id,appId,displayName,accountEnabled")
+}
+Save-Dataset 'graph.organizationBranding' 'GET /v1.0/organization/{id}/branding' {
+    # 5.1.2.5 'Show keep user signed in'; zonder eigen huisstijl geeft Graph 404 = standaardinstelling (optie zichtbaar)
+    $orgId = (Invoke-Graph '/v1.0/organization' | Select-Object -First 1).id
+    try {
+        Invoke-Graph "/v1.0/organization/$orgId/branding" -Single
+    } catch {
+        if ("$_" -match 'NotFound|404') { [ordered]@{ notConfigured = $true } } else { throw }
+    }
+}
+Save-Dataset 'graph.b2bManagementPolicy' 'GET /beta/legacy/policies (B2BManagementPolicy)' {
+    # 5.1.6.1 toegestane/geblokkeerde domeinen voor gastuitnodigingen; geen gedocumenteerde API, alleen deze bèta-route
+    $p = Invoke-Graph '/beta/legacy/policies' | Where-Object { $_.type -eq 'B2BManagementPolicy' -or $_.displayName -eq 'B2BManagementPolicy' } |
+        Select-Object -First 1
+    if (-not $p) { throw 'B2BManagementPolicy niet gevonden in /beta/legacy/policies' }
+    $def = @($p.definition)[0]
+    [ordered]@{ id = $p.id; definition = if ($def -is [string]) { $def | ConvertFrom-Json } else { $def } }
+}
 Save-Dataset 'graph.adminConsentRequestPolicy' 'GET /v1.0/policies/adminConsentRequestPolicy' {
     Invoke-Graph '/v1.0/policies/adminConsentRequestPolicy' -Single
 }
@@ -489,6 +510,10 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
                 atp = @(Get-ATPProtectionPolicyRule -ErrorAction SilentlyContinue | ForEach-Object $sel)
             }
         }
+        Save-Dataset 'exo.emailTenantSettings' 'Get-EmailTenantSettings' {
+            # 2.4.1 Priority account protection
+            Get-EmailTenantSettings | Select-Object Identity, EnablePriorityAccountProtection
+        }
         Save-Dataset 'exo.priorityAccounts' 'Get-User -IsVIP' {
             , @(Get-User -IsVIP -ResultSize Unlimited | Select-Object UserPrincipalName, WindowsEmailAddress)
         }
@@ -628,6 +653,9 @@ if ($OnlySection -eq 'Teams') {
 $spoTenantProps = @('SharingCapability', 'OneDriveSharingCapability', 'DefaultSharingLinkType', 'DefaultLinkPermission',
     'EnableAzureADB2BIntegration', 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays', 'EmailAttestationRequired',
     'EmailAttestationReAuthDays', 'DisallowInfectedFileDownload', 'PreventExternalUsersFromResharing',
+    'LegacyAuthProtocolsEnabled', 'SharingDomainRestrictionMode',
+    @{ n = 'SharingAllowedDomainList'; e = { "$($_.SharingAllowedDomainList)" } },
+    @{ n = 'SharingBlockedDomainList'; e = { "$($_.SharingBlockedDomainList)" } },
     @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
     @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } })
 if (-not $SkipSharePoint -and -not $OnlySection) {

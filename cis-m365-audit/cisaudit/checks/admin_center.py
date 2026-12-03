@@ -231,3 +231,21 @@ def bookings_restricted(raw):
     if default and default["BookingsMailboxCreationEnabled"] is False:
         return passed("Gedeelde Bookings-pagina's zijn beperkt tot geselecteerde gebruikers", expected=expected, actual=ev, evidence=ev)
     return failed("Alle gebruikers kunnen gedeelde Bookings-pagina's maken", expected=expected, actual=ev, evidence=ev)
+
+
+@check("1.3.7")
+def third_party_storage_restricted(raw):
+    """Microsoft 365 on the web: 'Let users open files stored in third-party storage services'. De instelling
+    schakelt de service principal met appId c1f33bc0-bdb4-4248-ba9b-096807ddb43e uit; bestaat die niet, dan staat
+    de optie (standaard) aan."""
+    sps = raw.list("graph.thirdPartyStorage")
+    ev = {"servicePrincipals": [{"displayName": s.get("displayName"), "accountEnabled": s.get("accountEnabled")} for s in sps]}
+    expected = "Service principal c1f33bc0-bdb4-4248-ba9b-096807ddb43e bestaat met accountEnabled = false"
+    if not sps:
+        return failed("Opslag bij derden staat aan (standaardinstelling, service principal ontbreekt)",
+                      expected=expected, actual="geen service principal", evidence=ev)
+    if all(s.get("accountEnabled") is False for s in sps):
+        return passed("Opslag bij derden in Microsoft 365 op het web is uitgeschakeld", expected=expected,
+                      actual="accountEnabled = false", evidence=ev)
+    return failed("Opslag bij derden in Microsoft 365 op het web staat aan", expected=expected,
+                  actual="accountEnabled = true", evidence=ev)

@@ -1,0 +1,17 @@
+{
+  "dataset": "graph.b2bManagementPolicy",
+  "source": "GET /beta/legacy/policies (B2BManagementPolicy)",
+  "collectedAt": "2026-11-23T09:00:00+00:00",
+  "data": {
+    "id": "b2b1",
+    "definition": {
+      "B2BManagementPolicy": {
+        "InvitationsAllowedAndBlockedDomainsPolicy": {
+          "AllowedDomains": [
+            "partner.nl"
+          ]
+        }
+      }
+    }
+  }
+}

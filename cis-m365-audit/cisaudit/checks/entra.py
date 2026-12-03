@@ -1,4 +1,7 @@
-from ..model import failed, passed
+import json
+
+from ..model import MANUAL, CheckResult, failed, passed
+from ..rawdata import MissingDataset
 from . import check
 
 # Bevoorrechte rollen (role template id's) die door MFA-beleid gedekt moeten zijn.
@@ -525,3 +528,63 @@ def lockout_duration(raw):
     if val >= mn:
         return passed(f"Vergrendelingsduur {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)
     return failed(f"Vergrendelingsduur slechts {val} seconden", expected=f"LockoutDurationInSeconds >= {mn}", actual=val, evidence=ev)
+
+
+# ------------------------------------------------------------- huisstijl, B2B, SSPR
+@check("5.1.2.5")
+def kmsi_hidden(raw):
+    b = raw.get("graph.organizationBranding") or {}
+    if b.get("notConfigured"):
+        return failed("Geen eigen huisstijl ingesteld: 'Aangemeld blijven' wordt getoond (standaard)",
+                      expected="loginPageTextVisibilitySettings.hideKeepMeSignedIn = true", actual="geen huisstijl",
+                      evidence={"branding": "niet geconfigureerd"})
+    val = (b.get("loginPageTextVisibilitySettings") or {}).get("hideKeepMeSignedIn")
+    ev = {"hideKeepMeSignedIn": val}
+    expected = "loginPageTextVisibilitySettings.hideKeepMeSignedIn = true"
+    if val is True:
+        return passed("De optie 'Aangemeld blijven' is verborgen", expected=expected, actual=val, evidence=ev)
+    return failed("De optie 'Aangemeld blijven' wordt getoond", expected=expected, actual=val, evidence=ev)
+
+
+def _b2b_domains_policy(definition):
+    if isinstance(definition, str):
+        definition = json.loads(definition)
+    pol = (definition or {}).get("B2BManagementPolicy", definition or {})
+    return pol.get("InvitationsAllowedAndBlockedDomainsPolicy") or {}
+
+
+@check("5.1.6.1")
+def invitations_allowed_domains_only(raw):
+    try:
+        data = raw.get("graph.b2bManagementPolicy")
+    except MissingDataset as e:
+        if e.skipped:
+            raise
+        # Ongedocumenteerde bèta-API: lukt het ophalen niet, dan handmatig beoordelen i.p.v. een fout
+        return CheckResult(MANUAL, f"Handmatig beoordelen: B2B-domeinbeleid niet op te halen ({e.reason})",
+                           expected="Zie instructie")
+    dom = _b2b_domains_policy((data or {}).get("definition"))
+    allowed = [d for d in (dom.get("AllowedDomains") or []) if d]
+    ev = {"InvitationsAllowedAndBlockedDomainsPolicy": dom}
+    expected = "Uitnodigingen alleen naar opgegeven domeinen (AllowedDomains gevuld)"
+    if "AllowedDomains" in dom and allowed:
+        return passed(f"Gastuitnodigingen alleen naar {len(allowed)} toegestane domein(en)", expected=expected,
+                      actual=allowed, evidence=ev)
+    if "BlockedDomains" in dom:
+        return failed("Uitnodigingen naar alle domeinen behalve een blokkeerlijst", expected=expected, actual=dom, evidence=ev)
+    return failed("Uitnodigingen naar elk domein toegestaan", expected=expected, actual=dom or None, evidence=ev)
+
+
+@check("5.2.4.1")
+def sspr_all_users(raw):
+    users = [u for u in raw.list("graph.userRegistrationDetails") if (u.get("userType") or "member").lower() == "member"]
+    without = sorted(u.get("userPrincipalName") or u.get("id") for u in users if u.get("isSsprEnabled") is not True)
+    expected = "isSsprEnabled = true voor alle member-gebruikers (SSPR-bereik 'Alle')"
+    ev = {"memberUsers": len(users), "withoutSspr": len(without), "examples": without[:25]}
+    if not users:
+        return failed("Geen gebruikers gevonden in de registratiegegevens", expected=expected, actual=None, evidence=ev)
+    if not without:
+        return passed(f"SSPR staat aan voor alle {len(users)} gebruikers", expected=expected, actual="alle", evidence=ev)
+    scope = "bereik lijkt 'Geen'" if len(without) == len(users) else "bereik lijkt 'Geselecteerd'"
+    return failed(f"SSPR staat niet aan voor alle gebruikers: {len(without)} van {len(users)} zonder ({scope})",
+                  expected=expected, actual=f"{len(users) - len(without)}/{len(users)}", evidence=ev)

@@ -79,9 +79,9 @@ datasets = {
                                        "allowedToReadBitlockerKeysForOwnedDevice": False,
                                        "permissionGrantPoliciesAssigned": ["ManagePermissionGrantsForSelf.microsoft-user-default-low"]}}),
     "graph.userRegistrationDetails": ("GET /v1.0/reports/authenticationMethods/userRegistrationDetails", [
-        {"userPrincipalName": "admin@contoso.onmicrosoft.com", "userType": "member", "isMfaCapable": True},
-        {"userPrincipalName": "jan@contoso.nl", "userType": "member", "isMfaCapable": True},
-        {"userPrincipalName": "piet@contoso.nl", "userType": "member", "isMfaCapable": False},
+        {"userPrincipalName": "admin@contoso.onmicrosoft.com", "userType": "member", "isMfaCapable": True, "isSsprEnabled": True},
+        {"userPrincipalName": "jan@contoso.nl", "userType": "member", "isMfaCapable": True, "isSsprEnabled": True},
+        {"userPrincipalName": "piet@contoso.nl", "userType": "member", "isMfaCapable": False, "isSsprEnabled": False},
         {"userPrincipalName": "gast_ext#EXT#@contoso.onmicrosoft.com", "userType": "guest", "isMfaCapable": False},
     ]),
     "graph.sharepointSettings": ("GET /v1.0/admin/sharepoint/settings", {
@@ -89,6 +89,12 @@ datasets = {
         "sharingDomainRestrictionMode": "none", "sharingAllowedDomainList": [], "sharingBlockedDomainList": [],
         "isResharingByExternalUsersEnabled": False,
         "idleSessionSignOut": {"isEnabled": True, "signOutAfterInSeconds": 3600, "warnAfterInSeconds": 3300}}),
+    "graph.thirdPartyStorage": ("GET /v1.0/servicePrincipals?$filter=appId eq 'c1f33bc0-...'", [
+        {"id": "sp1", "appId": "c1f33bc0-bdb4-4248-ba9b-096807ddb43e", "displayName": "Microsoft 365 on the web", "accountEnabled": False}]),
+    "graph.organizationBranding": ("GET /v1.0/organization/{id}/branding", {
+        "loginPageTextVisibilitySettings": {"hideKeepMeSignedIn": False}}),
+    "graph.b2bManagementPolicy": ("GET /beta/legacy/policies (B2BManagementPolicy)", {
+        "id": "b2b1", "definition": {"B2BManagementPolicy": {"InvitationsAllowedAndBlockedDomainsPolicy": {"AllowedDomains": ["partner.nl"]}}}}),
     "graph.subscribedSkus": ("GET /v1.0/subscribedSkus", [
         {"skuId": E5, "skuPartNumber": "SPE_E5"}, {"skuId": P2, "skuPartNumber": "AAD_PREMIUM_P2"}]),
     "graph.groups": ("GET /v1.0/groups", [
@@ -189,6 +195,8 @@ datasets = {
         "GuestSharingGroupAllowListInTenantByPrincipalIdentity": [], "WhoCanShareAllowListInTenant": "",
         "ExternalUserExpirationRequired": True, "ExternalUserExpireInDays": 30,
         "EmailAttestationRequired": True, "EmailAttestationReAuthDays": 30, "DisallowInfectedFileDownload": True}),
+    "exo.emailTenantSettings": ("Get-EmailTenantSettings", {"Identity": "Default", "EnablePriorityAccountProtection": True}),
+    "exo.priorityAccounts": ("Get-User -IsVIP", [{"UserPrincipalName": "ceo@contoso.nl", "WindowsEmailAddress": "ceo@contoso.nl"}]),
     "spo.sites": ("Get-PnPTenantSite -IncludeOneDriveSites", [
         {"Url": "https://contoso.sharepoint.com/sites/intranet", "Template": "SITEPAGEPUBLISHING#0", "DenyAddAndCustomizePages": "Enabled"},
         {"Url": "https://contoso.sharepoint.com/sites/oud-project", "Template": "STS#0", "DenyAddAndCustomizePages": "Disabled"},

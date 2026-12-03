@@ -1,13 +1,31 @@
 from ..model import failed, passed
+from ..rawdata import MissingDataset
 from . import check, labelled, setting_check
 
 RESTRICTED = {"disabled", "existingexternalusersharingonly", "externalusersharingonly"}
 
 
+def _spo_value(raw, graph_key, spo_key, spo_map=lambda v: v):
+    """Waarde uit Graph (admin/sharepoint/settings); ontbreekt die (interactief: scope niet gevraagd), dan uit
+    Get-SPOTenant / Get-PnPTenant. Retourneert (waarde, bron)."""
+    try:
+        return raw.get("graph.sharepointSettings").get(graph_key), f"graph: {graph_key}"
+    except MissingDataset as graph_err:
+        try:
+            t = raw.get("spo.tenant")
+        except MissingDataset:
+            raise graph_err
+        if isinstance(t, list):
+            t = t[0] if t else {}
+        if spo_key not in t:
+            raise graph_err
+        return spo_map(t.get(spo_key)), f"spo.tenant: {spo_key}"
+
+
 @check("7.2.1")
 def spo_modern_auth(raw):
-    val = raw.get("graph.sharepointSettings").get("isLegacyAuthProtocolsEnabled")
-    ev = {"isLegacyAuthProtocolsEnabled": val}
+    val, src = _spo_value(raw, "isLegacyAuthProtocolsEnabled", "LegacyAuthProtocolsEnabled")
+    ev = {"isLegacyAuthProtocolsEnabled": val, "bron": src}
     if val is False:
         return passed("Legacy authenticatie voor SharePoint staat uit", expected="isLegacyAuthProtocolsEnabled = false", actual=val, evidence=ev)
     return failed("Legacy authenticatie voor SharePoint staat aan", expected="isLegacyAuthProtocolsEnabled = false", actual=val, evidence=ev)
@@ -15,8 +33,8 @@ def spo_modern_auth(raw):
 
 @check("7.2.3")
 def spo_external_sharing(raw):
-    val = raw.get("graph.sharepointSettings").get("sharingCapability")
-    ev = {"sharingCapability": val}
+    val, src = _spo_value(raw, "sharingCapability", "SharingCapability")
+    ev = {"sharingCapability": val, "bron": src}
     expected = "sharingCapability = externalUserSharingOnly, existingExternalUserSharingOnly of disabled"
     if (val or "").lower() in RESTRICTED:
         return passed(f"Extern delen is beperkt ({val})", expected=expected, actual=val, evidence=ev)
@@ -25,10 +43,11 @@ def spo_external_sharing(raw):
 
 @check("7.2.6")
 def spo_domain_allowlist(raw):
-    s = raw.get("graph.sharepointSettings")
-    mode = s.get("sharingDomainRestrictionMode")
-    ev = {"sharingDomainRestrictionMode": mode, "sharingAllowedDomainList": s.get("sharingAllowedDomainList"),
-          "sharingBlockedDomainList": s.get("sharingBlockedDomainList")}
+    mode, src = _spo_value(raw, "sharingDomainRestrictionMode", "SharingDomainRestrictionMode")
+    allowed, _ = _spo_value(raw, "sharingAllowedDomainList", "SharingAllowedDomainList")
+    blocked, _ = _spo_value(raw, "sharingBlockedDomainList", "SharingBlockedDomainList")
+    ev = {"sharingDomainRestrictionMode": mode, "sharingAllowedDomainList": allowed,
+          "sharingBlockedDomainList": blocked, "bron": src}
     expected = "sharingDomainRestrictionMode = allowList"
     if (mode or "").lower() == "allowlist":
         return passed("Extern delen beperkt tot een lijst met toegestane domeinen", expected=expected, actual=mode, evidence=ev)
@@ -37,8 +56,10 @@ def spo_domain_allowlist(raw):
 
 @check("7.2.5")
 def guests_cannot_reshare(raw):
-    val = raw.get("graph.sharepointSettings").get("isResharingByExternalUsersEnabled")
-    ev = {"isResharingByExternalUsersEnabled": val}
+    # Get-SPOTenant kent de omgekeerde vlag: PreventExternalUsersFromResharing = True betekent niet verder delen
+    val, src = _spo_value(raw, "isResharingByExternalUsersEnabled", "PreventExternalUsersFromResharing",
+                          lambda v: None if v is None else not v)
+    ev = {"isResharingByExternalUsersEnabled": val, "bron": src}
     expected = "isResharingByExternalUsersEnabled = false"
     if val is False:
         return passed("Gasten kunnen geen items van anderen delen", expected=expected, actual=val, evidence=ev)

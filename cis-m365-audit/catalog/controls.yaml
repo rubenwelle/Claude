@@ -239,9 +239,9 @@ controls:
     section: "1"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.thirdPartyStorage]
     rationale_nl: >-
       Voorkomt dat bestanden in niet-goedgekeurde cloudopslag terechtkomen.
     remediation_nl: >-
@@ -534,9 +534,9 @@ controls:
     section: "2"
     level: L1
     profile: E5
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [exo.emailTenantSettings, exo.priorityAccounts]
     rationale_nl: >-
       Bestuurders en andere hoog-risicoaccounts krijgen extra bescherming en zichtbaarheid.
     remediation_nl: >-
@@ -806,9 +806,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Laag
-    datasets: []
+    datasets: [graph.organizationBranding]
     rationale_nl: >-
       Persistente sessies op gedeelde apparaten vormen een risico.
     remediation_nl: >-
@@ -1087,9 +1087,9 @@ controls:
     section: "5"
     level: L2
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.b2bManagementPolicy]
     rationale_nl: >-
       Beperkt externe samenwerking tot bekende partners.
     remediation_nl: >-
@@ -1571,9 +1571,9 @@ controls:
     section: "5"
     level: L1
     profile: E3
-    automated: false
+    automated: true
     impact: Midden
-    datasets: []
+    datasets: [graph.userRegistrationDetails]
     rationale_nl: >-
       Vermindert helpdeskverzoeken en social engineering van de servicedesk.
     remediation_nl: >-
@@ -1941,7 +1941,7 @@ controls:
     profile: E3
     automated: true
     impact: Midden
-    datasets: [graph.sharepointSettings]
+    datasets: [graph.sharepointSettings, spo.tenant]
     rationale_nl: >-
       Legacy authenticatie omzeilt MFA en Conditional Access.
     remediation_nl: >-
@@ -1972,7 +1972,7 @@ controls:
     profile: E3
     automated: true
     impact: Hoog
-    datasets: [graph.sharepointSettings]
+    datasets: [graph.sharepointSettings, spo.tenant]
     rationale_nl: >-
       'Anyone'-links maken data toegankelijk zonder authenticatie.
     remediation_nl: >-
@@ -2003,7 +2003,7 @@ controls:
     profile: E3
     automated: true
     impact: Laag
-    datasets: [graph.sharepointSettings]
+    datasets: [graph.sharepointSettings, spo.tenant]
     rationale_nl: >-
       Voorkomt dat gasten informatie verder delen dan bedoeld.
     remediation_nl: >-
@@ -2017,7 +2017,7 @@ controls:
     profile: E3
     automated: true
     impact: Midden
-    datasets: [graph.sharepointSettings]
+    datasets: [graph.sharepointSettings, spo.tenant]
     rationale_nl: >-
       Beperkt extern delen tot bekende partnerdomeinen.
     remediation_nl: >-
