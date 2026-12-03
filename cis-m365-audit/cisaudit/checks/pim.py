@@ -5,14 +5,40 @@ import re
 from ..model import failed, passed
 from ..params import param
 from ..rawdata import MissingDataset
-from . import check
+from . import active_plans, check, licence_evidence, licence_skus
 from .entra import ADMIN_ROLES
+
+NO_P2 = ("Geen Entra ID P2- of ID Governance-licentie aanwezig; "
+         "PIM/access reviews zijn niet beschikbaar en niet ingericht")
+
+
+def _is_p2(name: str) -> bool:
+    return name.upper() == "AAD_PREMIUM_P2" or "GOVERNANCE" in name.upper()
+
+
+def _no_p2_licence(raw):
+    """FAIL als uit graph.subscribedSkus vaststaat dat er GEEN actief plan Entra ID P2 / ID Governance is;
+    anders None (dan loopt de check gewoon door). Oudere runs zonder servicePlans veranderen niets."""
+    skus = licence_skus(raw)
+    if skus is None or active_plans(skus, _is_p2):
+        return None
+    return failed(NO_P2, expected="Actief plan AAD_PREMIUM_P2 of ID Governance (enabled units > 0)",
+                  actual="Geen", evidence=licence_evidence(skus, _is_p2, "p2OfGovernancePlannen"))
+
+
+def _requires_p2(fn):
+    def wrapper(raw):
+        return _no_p2_licence(raw) or fn(raw)
+    wrapper.__name__, wrapper.__doc__ = fn.__name__, fn.__doc__
+    return wrapper
+
 
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
 PRA = "e8611ab8-c189-46e8-94e1-60213ab1f814"
 
 
 @check("5.3.1")
+@_requires_p2
 def privileged_assignments_activated(raw):
     """CIS: voor elke actieve toewijzing van een bevoorrechte rol (isPrivileged): gebruikers en groepen
     assignmentType = Activated (Assigned alleen voor maximaal 2 break-glass Global Administrators);
@@ -69,11 +95,13 @@ def _approval(raw, role_id, label):
 
 
 @check("5.3.4")
+@_requires_p2
 def ga_activation_approval(raw):
     return _approval(raw, GLOBAL_ADMIN, "Global Administrator")
 
 
 @check("5.3.5")
+@_requires_p2
 def pra_activation_approval(raw):
     return _approval(raw, PRA, "Privileged Role Administrator")
 
@@ -104,6 +132,7 @@ def _scope_text(d, key):
 
 
 @check("5.3.2")
+@_requires_p2
 def guest_access_reviews(raw):
     rows = []
     for d in raw.list("graph.accessReviews"):
@@ -134,6 +163,7 @@ REVIEW_ROLES = {
 
 
 @check("5.3.3")
+@_requires_p2
 def role_access_reviews(raw):
     now = _dt.date.today().isoformat()
     covered, rows = set(), []

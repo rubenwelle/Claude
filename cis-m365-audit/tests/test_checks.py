@@ -699,3 +699,74 @@ def test_mfa_all_users_with_platform_condition_is_manual(tmp_path):
     p = ca(conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
                        "platforms": {"includePlatforms": ["android"]}})
     assert REGISTRY["5.2.2.2"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == "MANUAL"
+
+
+# ------------------------------------------------------------- 5.3.x licentie
+def _sku(part, plans, status="Enabled", enabled=10):
+    return {"skuId": part + "-id", "skuPartNumber": part, "capabilityStatus": status,
+            "prepaidUnits": {"enabled": enabled},
+            "servicePlans": [{"servicePlanName": n, "provisioningStatus": "Success"} for n in plans]}
+
+
+@pytest.mark.parametrize("cid", ["5.3.1", "5.3.2", "5.3.3", "5.3.4", "5.3.5"])
+def test_pim_without_p2_is_fail(tmp_path, cid):
+    """Alleen Entra ID P1: Voldoet niet met feitelijke reden, en de SKU-data is de bron (dus bewijs)."""
+    raw = make_raw(tmp_path, graph__subscribedSkus=[_sku("O365_BUSINESS_PREMIUM", ["AAD_PREMIUM", "EXCHANGE_S_STANDARD"])])
+    r = REGISTRY[cid](raw)
+    assert r.status == "FAIL" and "Geen Entra ID P2- of ID Governance-licentie" in r.summary
+    assert raw.accessed == ["graph.subscribedSkus"]
+
+
+@pytest.mark.parametrize("skus", [
+    [_sku("SPE_E5", ["AAD_PREMIUM", "AAD_PREMIUM_P2"])],
+    [_sku("Microsoft_Entra_ID_Governance", ["Entra_Identity_Governance"])],
+])
+def test_pim_with_p2_runs_check(tmp_path, skus):
+    raw = make_raw(tmp_path, graph__subscribedSkus=skus)
+    with pytest.raises(MissingDataset):  # licentie aanwezig: de echte check draait (en mist hier PIM-data)
+        REGISTRY["5.3.4"](raw)
+
+
+def test_pim_p2_inactive_counts_as_absent(tmp_path):
+    raw = make_raw(tmp_path, graph__subscribedSkus=[
+        _sku("AAD_PREMIUM_P2", ["AAD_PREMIUM_P2"], status="Suspended"),
+        _sku("EMSPREMIUM", ["AAD_PREMIUM_P2"], enabled=0)])
+    assert REGISTRY["5.3.2"](raw).status == "FAIL"
+
+
+@pytest.mark.parametrize("skus", [None, [{"skuId": "x", "skuPartNumber": "SPE_E3"}],
+                                  {"skuId": None, "skuPartNumber": None}])
+def test_pim_licence_unknown_keeps_behaviour(tmp_path, skus):
+    """Geen SKU-data, of een oude run zonder servicePlans: gedrag blijft zoals het was."""
+    raw = make_raw(tmp_path) if skus is None else make_raw(tmp_path, graph__subscribedSkus=skus)
+    with pytest.raises(MissingDataset):
+        REGISTRY["5.3.4"](raw)
+    assert "graph.subscribedSkus" not in raw.accessed
+
+
+# ------------------------------------------------------------- 9.1.x geen Fabric
+NO_SIGNUP = {"allowedToSignUpEmailBasedSubscriptions": False}
+
+
+def test_fabric_absent_is_not_applicable(tmp_path):
+    raw = make_raw(tmp_path, graph__authorizationPolicy=NO_SIGNUP,
+                   graph__subscribedSkus=[_sku("SPE_E3", ["AAD_PREMIUM", "EXCHANGE_S_ENTERPRISE"])])
+    r = REGISTRY["9.1.4"](raw)
+    assert r.status == "NOT_APPLICABLE" and "Geen Power BI- of Fabric-licentie" in r.summary
+    assert set(raw.accessed) == {"graph.subscribedSkus", "graph.authorizationPolicy"}
+
+
+@pytest.mark.parametrize("plans", [["BI_AZURE_P0"], ["BI_AZURE_P2"], ["POWER_BI_STANDARD"], ["PBI_PREMIUM_P1_ADDON"]])
+def test_fabric_licence_present_keeps_behaviour(tmp_path, plans):
+    raw = make_raw(tmp_path, graph__authorizationPolicy=NO_SIGNUP, graph__subscribedSkus=[_sku("X", plans)])
+    with pytest.raises(MissingDataset):  # Fabric-data ontbreekt: gedrag zoals voorheen
+        REGISTRY["9.1.1"](raw)
+
+
+@pytest.mark.parametrize("policy", [{"allowedToSignUpEmailBasedSubscriptions": True}, {}])
+def test_fabric_self_signup_keeps_behaviour(tmp_path, policy):
+    """Zelfaanmelding aan (of onbekend): iedereen kan een gratis Fabric-licentie nemen, dus niet N.v.t."""
+    raw = make_raw(tmp_path, graph__authorizationPolicy=policy, graph__subscribedSkus=[_sku("SPE_E3", ["AAD_PREMIUM"])])
+    with pytest.raises(MissingDataset):
+        REGISTRY["9.1.1"](raw)
+    assert raw.accessed == []
