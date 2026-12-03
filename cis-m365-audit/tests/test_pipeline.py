@@ -286,3 +286,43 @@ def test_auditor_comment_never_in_report(run):
     assert "Alle 3 staan op On" not in _all_text(Document(res["word"]))
     xl = load_workbook(res["excel"])["Controls"]
     assert not any("Alle 3 staan op On" in str(c.value) for row in xl.iter_rows() for c in row)
+
+
+def test_export_only_deviations_with_evidence(run):
+    import hashlib
+    import zipfile
+
+    from cisaudit.export import ExportNotReady, build_export
+    with pytest.raises(ExportNotReady):
+        build_export(run)
+    xlsx = export_review(run)
+    wb = load_workbook(xlsx)
+    ws = wb["Beoordeling"]
+    head = [c.value for c in ws[1]]
+    ids = []
+    for row in range(2, ws.max_row + 1):
+        cid = str(ws.cell(row=row, column=1).value)
+        ids.append(cid)
+        verdict = "Voldoet niet" if cid in ("1.1.1", "6.2.1") else "Deels" if cid == "2.1.1" else "Voldoet"
+        ws.cell(row=row, column=head.index("Eindoordeel *") + 1).value = verdict
+        ws.cell(row=row, column=head.index("Beoordeeld door *") + 1).value = "A. Auditor"
+    ws.cell(row=ids.index("1.1.1") + 2, column=head.index("Toelichting auditor") + 1).value = "Alle 3 staan op On"
+    wb.save(xlsx)
+    import_review(run)
+    out = build_export(run)
+    z = zipfile.ZipFile(out)
+    base = z.namelist()[0].split("/")[0]
+    files = {n[len(base) + 1:]: z.read(n) for n in z.namelist()}
+    data = json.loads(files["afwijkingen.json"])
+    assert [r["id"] for r in data["afwijkingen"]] == ["1.1.1", "2.1.1", "6.2.1"]
+    assert data["afwijkingen"][0]["notitieAuditor"] == "Alle 3 staan op On"
+    md = files["afwijkingen.md"].decode()
+    assert "CIS 1.1.1" in md and "CIS 1.1.3" not in md and "werknotitie" in md
+    assert "bewijs/1.1.1.json" in files and "bewijs/1.1.1.png" in files and "LEESMIJ.md" in files
+    for r in data["afwijkingen"]:
+        for d in r["ruweGegevens"]:
+            assert d["bestand"] in files
+    sums = dict(line.split("  ")[::-1] for line in files["SHA256SUMS"].decode().splitlines())
+    assert set(sums) == set(files) - {"SHA256SUMS"}
+    assert all(hashlib.sha256(files[n]).hexdigest() == h for n, h in sums.items())
+    assert not verify_manifest(run)

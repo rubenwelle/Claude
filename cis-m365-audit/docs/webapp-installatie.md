@@ -5,7 +5,7 @@ De webapp draait op één VM met Docker Compose:
 | Container | Wat |
 |---|---|
 | `caddy` | HTTPS (Let's Encrypt of zelfondertekend) en doorsturen naar de webapp |
-| `web` | De webapp: klanten, toestemmingslink, audits, bevindingen per klant, beoordelen, rapporten |
+| `web` | De webapp: klanten, toestemmingslink, audits, bevindingen per klant, beoordelen, export |
 | `worker` | Voert audits en pre-flight checks uit (PowerShell-collector en de Python-checks). Alleen deze container kan het certificaat lezen. |
 | `db` | PostgreSQL voor klanten, audits, oordelen, gebruikers en het logboek |
 
@@ -114,40 +114,29 @@ Sessies verlopen na `CIS_SESSION_HOURS` uur. Alle aanmeldingen en acties staan i
 6. **Bevindingen** per onderdeel en status, met filters, de vergelijking met de vorige audit en per
    control het bewijs. Vul per control het eindoordeel in; *Voorstel overnemen* doet dat in één keer
    voor alle controls die automatisch voldoen of n.v.t. zijn, op naam van de auditor.
-7. **Conceptrapport (.txt)** kan altijd: een tekstbestand met per hoofdstuk een beschrijving, de controls die
-   niet voldoen, één risico en één aanbeveling (zie hieronder). Onder **Rapport (Word)** maak je het rapport in
-   het eigen sjabloon, eventueel met een bijgewerkte versie van dat tekstbestand als bron voor de bevindingen.
-   **Definitief rapport** kan pas als alles beoordeeld is; daarna is de beoordeling vergrendeld.
+7. **Export afwijkingen** kan zodra alle controls beoordeeld zijn: een zip met alle instellingen die niet
+   voldoen en de bijbehorende bestanden (zie hieronder). Daarmee maak je, eventueel met Claude, het rapport of
+   een opzet daarvoor. Beoordelen blijft daarna mogelijk; maak dan gewoon een nieuwe export.
 8. Na de audit: de klant verwijdert de enterprise app *CIS Audit*; markeer dat op de klantpagina.
 
-### Conceptrapport (.txt)
-
-Eén blok per hoofdstuk (1, 2, 3 ...), alleen voor hoofdstukken met afwijkingen:
-
-- **Beschrijving**: vaste inleiding van twee zinnen over het hoofdstuk, daarna een regel `CIS <nr> <titel>` per
-  control die niet voldoet.
-- **Risico**: de waarnemingen uit de opgehaalde gegevens (aantallen, namen, instellingen), gevolgd door het gevolg.
-- **Aanbeveling**: per afwijking een korte aanbeveling.
+### Export afwijkingen
 
 Welke controls erin komen: het oordeel van de auditor gaat voor (*Voldoet niet* en *Deels* wel, *Voldoet* en
-*N.v.t.* niet). Zonder oordeel telt alleen de automatische uitkomst *Voldoet niet*; handmatige controls en
-ontbrekende gegevens zijn geen bevinding. Beoordeelt de auditor een handmatige control als *Voldoet niet*, dan
-komt de vaste feitelijke zin van die control erin. De *toelichting* van de auditor is een werknotitie en komt
-nooit in het rapport (txt, Word of Excel-bijlage). De teksten per control en per hoofdstuk staan in
-`cisaudit/textreport.py`. Een POC per hoofdstuk voegt het team zelf toe.
+*N.v.t.* niet). De zip (`Export_<klant>_<datum>.zip`) bevat:
 
-### Word-rapport in het eigen sjabloon
+| Bestand | Inhoud |
+|---|---|
+| `LEESMIJ.md` | Uitleg en een voorstel voor de opdracht aan Claude |
+| `afwijkingen.md` | Per hoofdstuk en per control: oordeel, risico, waarneming, norm, opgehaalde waarde, advies, notitie auditor |
+| `afwijkingen.json` | Hetzelfde, gestructureerd |
+| `bewijs/` | Bewijsbestand (`.json`) en terminalweergave (`.png`) per control |
+| `raw/` | De ruwe gegevens uit de tenant die de checks van deze controls gebruikten |
+| `review/bewijs/` | Handmatig bewijs van de auditor |
+| `SHA256SUMS` | Hash van ieder bestand in de export |
 
-Het sjabloon is `templates/rapport-template.docx` (gemaakt van het Sher-rapport). Pas tekst, voorblad en opmaak
-gewoon in Word aan, maar laat de plaatshouders staan (`{{klant}}`, `{{startdatum}}`, `{{rapportdatum}}`,
-`{{auteur}}`, `{{documentcode}}`, `{{bijlage}}`, de tellingen `{{n.hoog}}` enz., de resultatenrij `{{r.…}}` en
-de bevinding `{{b.…}}`; zie `cisaudit/wordreport.py`). Na een wijziging: `docker compose up -d --build`.
-
-Automatisch gevuld: klant, datums, auteur (ingelogde gebruiker), documentcode, bijlage, telling per impact,
-resultatentabel en per hoofdstuk één bevinding (RT-001, RT-002 …) met Systeem en Samenvatting (Beschrijving,
-CIS-regels, Risico, Aanbeveling). De impact is een voorstel: de hoogste impact van de afwijkingen in dat
-hoofdstuk. Zelf invullen: CVSS-score, POC, conclusie en eindoordeel, distributielijst en technisch
-contactpersoon.
+De *toelichting* van de auditor staat erin als werknotitie; het voorstel in `LEESMIJ.md` vraagt Claude die niet
+letterlijk over te nemen. Een POC per hoofdstuk voegt het team zelf toe. Vanaf de commandoregel:
+`python -m cisaudit export <runmap>`.
 
 ## 7. Back-up en onderhoud
 
