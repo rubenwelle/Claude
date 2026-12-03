@@ -5,9 +5,9 @@
 # gekoppeld via het id.
 #
 # Versie: CIS M365 Foundations v7.0.0 (uitgebracht mei 2026), L1 en L2.
-# LET OP: de nummering en titels zijn nagelopen tegen openbare samenvattingen van
-# v7.0.0, niet tegen de gelicentieerde CIS-PDF zelf. Controleer ze daartegen en
-# pas ze hier aan. Een nieuwe CIS-versie = nieuwe catalogus-versie.
+# Nummering, titels, niveaus, profielen en Automated/Manual zijn op 3 december 2026
+# nagelopen tegen de tekst van de CIS-PDF v7.0.0 zelf. Een nieuwe CIS-versie =
+# nieuwe catalogus-versie.
 #
 # Velden:
 #   id           CIS-nummer
@@ -26,7 +26,7 @@
 benchmark:
   name: CIS Microsoft 365 Foundations Benchmark
   version: "7.0.0"
-  catalog_version: "2026.11-4"
+  catalog_version: "2026.12-1"
 
 sections:
   "1": Microsoft 365 admin center
@@ -85,7 +85,7 @@ controls:
     profile: E3
     automated: true
     impact: Hoog
-    datasets: [graph.privilegedRoleMembers]
+    datasets: [graph.privilegedRoleMembers, graph.roleGroupMembers]
     rationale_nl: >-
       Met één Global Administrator is er geen terugvaloptie; met meer dan vier neemt het aanvalsoppervlak
       onnodig toe.
@@ -342,7 +342,7 @@ controls:
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.safeAttachmentPolicies]
+    datasets: [exo.safeAttachmentPolicies, exo.safeAttachmentRules, exo.presetPolicyRules]
     rationale_nl: >-
       Bijlagen worden in een sandbox geopend voordat ze worden afgeleverd.
     remediation_nl: >-
@@ -384,7 +384,7 @@ controls:
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.antiPhishPolicies]
+    datasets: [exo.antiPhishPolicies, exo.antiPhishRules]
     rationale_nl: >-
       Impersonatie van bestuurders en domeinen is de basis van CEO-fraude.
     remediation_nl: >-
@@ -403,8 +403,8 @@ controls:
     rationale_nl: >-
       SPF beperkt welke servers namens het domein mogen mailen en helpt tegen spoofing.
     remediation_nl: >-
-      Publiceer per domein een TXT-record met 'v=spf1 include:spf.protection.outlook.com -all' (aangevuld
-      met eigen verzenders).
+      Publiceer per maildomein één SPF-record dat eindigt op -all of ~all (of via redirect= naar zo'n
+      record). Niet-verzendende domeinen: 'v=spf1 -all'.
 
   - id: "2.1.9"
     title: "Ensure that DKIM is enabled for all Exchange Online Domains"
@@ -433,7 +433,9 @@ controls:
     rationale_nl: >-
       DMARC bepaalt wat ontvangers doen met mail die SPF/DKIM niet doorstaat en levert rapportages op.
     remediation_nl: >-
-      Publiceer '_dmarc.<domein>' met minimaal p=quarantine (bij voorkeur p=reject) en een rua-adres.
+      Publiceer voor elk domein, ook het initiële *.onmicrosoft.com-domein, '_dmarc.<domein>' met
+      p=quarantine of p=reject, pct=100 (of geen pct), en rua- en ruf-adressen. Niet-verzendende
+      domeinen: p=reject.
 
   - id: "2.1.11"
     title: "Ensure comprehensive attachment filtering is applied"
@@ -443,11 +445,12 @@ controls:
     profile: E3
     automated: true
     impact: Laag
-    datasets: [exo.malwareFilterPolicies]
+    datasets: [exo.malwareFilterPolicies, exo.malwareFilterRules]
     rationale_nl: >-
       Een uitgebreide lijst blokkeert ook minder bekende uitvoerbare bestandstypen.
     remediation_nl: >-
-      Vul de FileTypes van het anti-malwarebeleid aan met de uitgebreide lijst uit de CIS-benchmark.
+      Maak een anti-malwarebeleid met de 186 bijlagetypen uit het CIS-auditscript (maximaal 18
+      gedocumenteerde uitzonderingen), met een ingeschakelde regel en EnableFileFilter aan.
     manual_nl: >-
       Vergelijk Get-MalwareFilterPolicy | Select FileTypes (zie raw/exo.malwareFilterPolicies.json) met de
       lijst in de auditprocedure van de CIS-PDF. Leg vast welke typen ontbreken.
@@ -530,17 +533,19 @@ controls:
 
   - id: "2.4.1"
     title: "Ensure Priority account protection is enabled and configured"
-    title_nl: "Bescherming van prioriteitsaccounts staat aan"
+    title_nl: "Bescherming en waarschuwingen voor prioriteitsaccounts zijn ingesteld"
     section: "2"
     level: L1
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.emailTenantSettings, exo.priorityAccounts]
+    datasets: [exo.emailTenantSettings, ipps.protectionAlerts]
     rationale_nl: >-
       Bestuurders en andere hoog-risicoaccounts krijgen extra bescherming en zichtbaarheid.
     remediation_nl: >-
-      Zet Priority account protection aan en tag de prioriteitsaccounts.
+      Zet Priority account protection aan en maak waarschuwingsbeleid voor prioriteitsaccounts voor
+      'Detected malware in an email message' en 'Phishing email detected at time of delivery' (Severity
+      High, inkomend, melding aan een beheerder).
     manual_nl: >-
       Open Defender portal > Instellingen > E-mail en samenwerking > Prioriteitsaccountbeveiliging.
       Controleer dat het aan staat en dat prioriteitsaccounts (bestuur, financiën) zijn getagd. Controleer
@@ -548,17 +553,18 @@ controls:
 
   - id: "2.4.2"
     title: "Ensure Priority accounts have 'Strict protection' presets applied"
-    title_nl: "Prioriteitsaccounts vallen onder het strikte beveiligingsprofiel"
+    title_nl: "Strikt preset-beveiligingsbeleid geldt voor prioriteitsaccounts"
     section: "2"
     level: L1
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.presetPolicyRules, exo.priorityAccounts]
+    datasets: [exo.presetPolicyRules]
     rationale_nl: >-
       Het strikte vooraf ingestelde beleid geeft de sterkste filtering voor de meest aangevallen accounts.
     remediation_nl: >-
-      Wijs het strikte preset-beveiligingsbeleid toe aan de prioriteitsaccounts.
+      Zet het strikte preset-beveiligingsbeleid aan en wijs het toe aan de prioriteitsaccounts en
+      -groepen (EOP en Defender for Office 365).
     manual_nl: >-
       Open Defender portal > E-mail en samenwerking > Beleid en regels > Bedreigingsbeleid > Vooraf
       ingestelde beveiligingsbeleidsregels. Controleer dat 'Strikte beveiliging' aan staat voor de
@@ -590,7 +596,7 @@ controls:
     profile: E5
     automated: true
     impact: Midden
-    datasets: [exo.teamsProtectionPolicy]
+    datasets: [exo.teamsProtectionPolicy, exo.teamsProtectionPolicyRule]
     rationale_nl: >-
       Achteraf als kwaadaardig herkende Teams-berichten worden automatisch verwijderd.
     remediation_nl: >-
@@ -642,7 +648,8 @@ controls:
     rationale_nl: >-
       DLP voorkomt dat gevoelige informatie onbedoeld de organisatie verlaat.
     remediation_nl: >-
-      Richt DLP-beleid in voor de gevoelige informatietypen die voor de klant relevant zijn.
+      Richt DLP-beleid in (Mode = Enable) voor Exchange, SharePoint, OneDrive en/of Teams met de
+      gevoelige informatietypen die voor de klant relevant zijn.
     manual_nl: >-
       Open Purview > Data loss prevention > Policies. Controleer dat er minimaal één actief beleid (niet
       in testmodus) is voor Exchange, SharePoint, OneDrive en Teams. Maak een screenshot van het overzicht
@@ -687,7 +694,7 @@ controls:
     title_nl: "Gevoeligheidslabels zijn gepubliceerd"
     section: "3"
     level: L1
-    profile: E5
+    profile: E3
     automated: true
     impact: Midden
     datasets: [ipps.labelPolicies]
@@ -756,10 +763,10 @@ controls:
       of 'Enforced' heeft. Maak een screenshot of export.
 
   - id: "5.1.2.2"
-    title: "Ensure third party integrated applications are not allowed"
+    title: "Ensure users cannot register applications"
     title_nl: "Gebruikers kunnen geen applicaties registreren"
     section: "5"
-    level: L2
+    level: L1
     profile: E3
     automated: true
     impact: Midden
@@ -834,11 +841,29 @@ controls:
       Open Entra ID > Gebruikers > Gebruikersinstellingen > LinkedIn-accountkoppelingen. Controleer dat
       dit op Nee staat.
 
-  - id: "5.1.3.2"
-    title: "Ensure 'Restrict user ability to access groups features in My Groups' is set to 'Yes'"
-    title_nl: "Toegang tot groepsfuncties in Mijn groepen is beperkt"
+  - id: "5.1.3.1"
+    title: "Ensure users cannot create security groups"
+    title_nl: "Gebruikers kunnen geen beveiligingsgroepen maken"
     section: "5"
     level: L1
+    profile: E3
+    automated: true
+    impact: Laag
+    datasets: [graph.authorizationPolicy]
+    rationale_nl: >-
+      Als gebruikers zelf beveiligingsgroepen kunnen maken, ontstaan ongecontroleerde groepen die toegang tot
+      resources kunnen geven.
+    remediation_nl: >-
+      Zet in Entra ID > Groepen > Algemeen 'Users can create security groups in Azure portals, API or
+      PowerShell' op Nee.
+    manual_nl: >-
+      Open Entra ID > Groepen > Algemeen. Controleer dat 'Users can create security groups in Azure portals,
+      API or PowerShell' op Nee staat.
+  - id: "5.1.3.2"
+    title: "Ensure that 'Restrict user ability to access groups features in My Groups' is set to 'Yes'"
+    title_nl: "Toegang tot groepsfuncties in Mijn groepen is beperkt"
+    section: "5"
+    level: L2
     profile: E3
     automated: false
     impact: Laag
@@ -852,7 +877,7 @@ controls:
       Open Entra ID > Groepen > Algemeen. Controleer dat de instelling op Ja staat. Maak een screenshot.
 
   - id: "5.1.3.3"
-    title: "Ensure 'Owners can manage group membership requests in My Groups' is set to 'No'"
+    title: "Ensure that 'Owners can manage group membership requests in My Groups' is set to 'No'"
     title_nl: "Eigenaren beheren geen lidmaatschapsaanvragen via Mijn groepen"
     section: "5"
     level: L1
@@ -868,10 +893,10 @@ controls:
       Open Entra ID > Groepen > Algemeen. Controleer dat de instelling op Nee staat.
 
   - id: "5.1.3.4"
-    title: "Ensure 'Users can create Microsoft 365 groups in Azure portals, API or PowerShell' is set to 'No'"
+    title: "Ensure that 'Users can create Microsoft 365 groups in Azure portals, API or PowerShell' is set to 'No'"
     title_nl: "Gebruikers kunnen geen Microsoft 365-groepen maken via portals, API of PowerShell"
     section: "5"
-    level: L1
+    level: L2
     profile: E3
     automated: true
     impact: Laag
@@ -916,7 +941,7 @@ controls:
       Zet 'Maximum number of devices per user' op 10 of lager.
     manual_nl: >-
       Open Entra ID > Apparaten > Apparaatinstellingen. Controleer dat het maximum aantal apparaten per
-      gebruiker 10 of lager is (v7.0).
+      gebruiker 10 of lager is.
 
   - id: "5.1.4.3"
     title: "Ensure the GA role is not added as a local administrator during Entra join"
@@ -1035,7 +1060,7 @@ controls:
     title: "Ensure password lifetime for applications does not exceed 180 days"
     title_nl: "Geldigheid van app-wachtwoorden is maximaal 180 dagen"
     section: "5"
-    level: L2
+    level: L1
     profile: E3
     automated: true
     impact: Midden
@@ -1052,7 +1077,7 @@ controls:
     title: "Ensure new application passwords are system-generated"
     title_nl: "Nieuwe app-wachtwoorden worden door het systeem gegenereerd"
     section: "5"
-    level: L2
+    level: L1
     profile: E3
     automated: true
     impact: Midden
@@ -1068,7 +1093,7 @@ controls:
     title: "Ensure maximum certificate lifetime for applications does not exceed 180 days"
     title_nl: "Geldigheid van app-certificaten is maximaal 180 dagen"
     section: "5"
-    level: L2
+    level: L1
     profile: E3
     automated: true
     impact: Midden
@@ -1114,8 +1139,8 @@ controls:
       own directory objects'.
 
   - id: "5.1.6.3"
-    title: "Ensure guest user invitations are limited to the Guest Inviter role"
-    title_nl: "Alleen Guest Inviters en beheerders kunnen gasten uitnodigen"
+    title: "Ensure guest user invitations are limited"
+    title_nl: "Uitnodigen van gasten is beperkt"
     section: "5"
     level: L2
     profile: E3
@@ -1339,27 +1364,27 @@ controls:
       apps met sessionControls.signInFrequency. Toets de waarde aan de eis in de CIS-PDF.
 
   - id: "5.2.2.14"
-    title: "Ensure trusted 'named locations' are defined and applied"
-    title_nl: "Vertrouwde benoemde locaties zijn gedefinieerd en toegepast"
+    title: "Ensure trusted 'named locations' are defined"
+    title_nl: "Vertrouwde benoemde locaties zijn gedefinieerd"
     section: "5"
     level: L2
     profile: E3
     automated: true
     impact: Laag
-    datasets: [graph.conditionalAccessPolicies, graph.namedLocations]
+    datasets: [graph.namedLocations]
     rationale_nl: >-
       Locatie is een nuttig signaal in Conditional Access.
     remediation_nl: >-
-      Definieer vertrouwde locaties (kantoor-IP's) en gebruik ze in CA-beleid.
+      Definieer minstens één vertrouwde benoemde IP-locatie (kantoor-IP's).
     manual_nl: >-
-      Open Entra ID > Conditional Access > Benoemde locaties. Controleer dat vertrouwde locaties bestaan
-      en in minstens één ingeschakeld beleid worden gebruikt.
+      Open Entra ID > Conditional Access > Benoemde locaties. Controleer dat er minstens één locatie van
+      het type IP-bereiken is met Trusted = Ja en minstens één IP-bereik.
 
   - id: "5.2.2.15"
     title: "Ensure exclusionary geographic access controls are utilized"
     title_nl: "Toegang vanuit niet-benodigde landen wordt geblokkeerd"
     section: "5"
-    level: L1
+    level: L2
     profile: E3
     automated: true
     impact: Midden
@@ -1377,7 +1402,7 @@ controls:
     title_nl: "Token Protection is afgedwongen"
     section: "5"
     level: L2
-    profile: E5
+    profile: E3
     automated: true
     impact: Midden
     datasets: [graph.conditionalAccessPolicies]
@@ -1586,7 +1611,7 @@ controls:
     title: "Ensure that 2 methods are required for password reset"
     title_nl: "Twee methoden vereist voor wachtwoordherstel"
     section: "5"
-    level: L1
+    level: L2
     profile: E3
     automated: false
     impact: Midden
@@ -1651,22 +1676,25 @@ controls:
       staat.
 
   - id: "5.3.1"
-    title: "Ensure 'Privileged Identity Management' is used to manage roles"
-    title_nl: "Beheerrollen worden via PIM toegekend"
+    title: "Ensure privileged role assignments are activated and not assigned"
+    title_nl: "Bevoorrechte rollen worden geactiveerd, niet permanent toegewezen"
     section: "5"
     level: L2
     profile: E5
     automated: true
     impact: Midden
-    datasets: [graph.roleAssignmentScheduleInstances, graph.roleEligibilitySchedules]
+    datasets: [graph.roleAssignmentScheduleInstances, graph.privilegedRoleDefinitions]
     rationale_nl: >-
       Met PIM zijn beheerrechten alleen tijdelijk en na goedkeuring actief.
     remediation_nl: >-
-      Zet permanente toewijzingen van beheerrollen om naar 'eligible' via PIM.
+      Laat gebruikers en groepen bevoorrechte rollen via PIM activeren (eligible). Alleen maximaal twee
+      break-glass-accounts mogen Global Administrator permanent hebben; service principals alleen met
+      een einddatum.
     manual_nl: >-
-      Open Entra ID > Identity Governance > Privileged Identity Management > Microsoft Entra roles >
-      Assignments. Controleer dat er (behalve break-glass) geen 'Active permanent'-toewijzingen zijn voor
-      bevoorrechte rollen.
+      Open Entra ID > Rollen en beheerders > Alle rollen, filter Privileged. Controleer per rol onder
+      Active assignments dat gebruikers en groepen de status Activated hebben (Assigned alleen voor
+      maximaal twee break-glass Global Administrators) en dat service principals Assigned zijn met een
+      eindtijd.
 
   - id: "5.3.2"
     title: "Ensure 'Access reviews' for Guest Users are configured"
@@ -1793,7 +1821,7 @@ controls:
     profile: E3
     automated: true
     impact: Hoog
-    datasets: [exo.hostedOutboundSpamFilterPolicies, exo.transportRules]
+    datasets: [exo.hostedOutboundSpamFilterPolicies, exo.transportRules, graph.domains]
     rationale_nl: >-
       Aanvallers stellen vaak doorstuurregels in om ongemerkt mail te blijven ontvangen.
     remediation_nl: >-
@@ -1877,7 +1905,7 @@ controls:
     title: "Ensure MailTips are enabled for end users"
     title_nl: "MailTips staan aan voor gebruikers"
     section: "6"
-    level: L2
+    level: L1
     profile: E3
     automated: true
     impact: Laag
@@ -2010,8 +2038,8 @@ controls:
       Set-SPOTenant -PreventExternalUsersFromResharing $true
 
   - id: "7.2.6"
-    title: "Ensure SharePoint external sharing is managed through domain whitelist/blacklists"
-    title_nl: "Extern delen is beperkt tot toegestane domeinen"
+    title: "Ensure SharePoint external sharing is restricted"
+    title_nl: "Extern delen in SharePoint is beperkt"
     section: "7"
     level: L2
     profile: E3
@@ -2021,11 +2049,12 @@ controls:
     rationale_nl: >-
       Beperkt extern delen tot bekende partnerdomeinen.
     remediation_nl: >-
-      Stel een lijst met toegestane domeinen in (sharingDomainRestrictionMode = allowList).
+      Zet extern delen uit, of stel SharingDomainRestrictionMode in op AllowList met de vertrouwde
+      domeinen.
 
   - id: "7.2.7"
     title: "Ensure link sharing is restricted in SharePoint and OneDrive"
-    title_nl: "Standaard deellink is beperkt tot specifieke personen"
+    title_nl: "Standaard deellink is beperkt tot specifieke personen of de organisatie"
     section: "7"
     level: L1
     profile: E3
@@ -2123,40 +2152,6 @@ controls:
     manual_nl: >-
       Voer uit: Get-SPOTenant | Select DisallowInfectedFileDownload. De waarde moet True zijn.
 
-  - id: "7.3.3"
-    title: "Ensure custom script execution is restricted on personal sites"
-    title_nl: "Aangepaste scripts op persoonlijke sites zijn geblokkeerd"
-    section: "7"
-    level: L1
-    profile: E3
-    automated: true
-    impact: Midden
-    datasets: [spo.sites]
-    rationale_nl: >-
-      Aangepaste scripts omzeilen beveiligings- en beheermaatregelen.
-    remediation_nl: >-
-      Zet in het SharePoint admin center 'Prevent users from running custom script on personal sites' aan.
-    manual_nl: >-
-      Open SharePoint admin center > Instellingen > Klassieke instellingenpagina > Aangepast script.
-      Controleer dat beide opties op 'Voorkomen' staan.
-
-  - id: "7.3.4"
-    title: "Ensure custom script execution is restricted on site collections"
-    title_nl: "Aangepaste scripts op sitecollecties zijn geblokkeerd"
-    section: "7"
-    level: L1
-    profile: E3
-    automated: true
-    impact: Midden
-    datasets: [spo.sites]
-    rationale_nl: >-
-      Aangepaste scripts omzeilen beveiligings- en beheermaatregelen.
-    remediation_nl: >-
-      Set-SPOSite <url> -DenyAddAndCustomizePages $true voor alle sitecollecties.
-    manual_nl: >-
-      Voer uit: Get-SPOSite -Limit All | Where DenyAddAndCustomizePages -eq 'Disabled' | Select Url. Er
-      horen geen sites in de uitvoer te staan.
-
 
   # ------------------------------------------------------------ 8. Microsoft Teams
   - id: "8.1.1"
@@ -2196,11 +2191,12 @@ controls:
     profile: E3
     automated: true
     impact: Midden
-    datasets: [teams.federationConfiguration]
+    datasets: [teams.federationConfiguration, teams.externalAccessPolicy]
     rationale_nl: >-
       Open federatie maakt phishing via Teams-chat vanuit willekeurige tenants mogelijk.
     remediation_nl: >-
-      Sta externe toegang alleen toe voor specifieke domeinen (AllowedDomains = lijst).
+      Zet EnableFederationAccess uit in het Global external access policy, of sta alleen specifieke
+      domeinen toe (of blokkeer alle externe domeinen).
 
   - id: "8.2.2"
     title: "Ensure communication with unmanaged Teams users is disabled"
@@ -2210,7 +2206,7 @@ controls:
     profile: E3
     automated: true
     impact: Midden
-    datasets: [teams.federationConfiguration]
+    datasets: [teams.federationConfiguration, teams.externalAccessPolicy]
     rationale_nl: >-
       Persoonlijke Teams-accounts worden gebruikt voor phishing en malware.
     remediation_nl: >-
@@ -2224,7 +2220,7 @@ controls:
     profile: E3
     automated: true
     impact: Midden
-    datasets: [teams.federationConfiguration]
+    datasets: [teams.federationConfiguration, teams.externalAccessPolicy]
     rationale_nl: >-
       Voorkomt ongevraagde berichten van onbekende accounts.
     remediation_nl: >-
@@ -2250,16 +2246,19 @@ controls:
     section: "8"
     level: L1
     profile: E3
-    automated: true
+    automated: false
     impact: Laag
-    datasets: [teams.appPermissionPolicies]
+    datasets: []
     rationale_nl: >-
       Apps van derden kunnen toegang krijgen tot gesprekken en bestanden.
     remediation_nl: >-
       Sta alleen goedgekeurde apps van derden en aangepaste apps toe.
     manual_nl: >-
-      Open Teams admin center > Teams-apps > Apps beheren / Machtigingsbeleid. Controleer dat apps van
-      derden en aangepaste apps alleen na goedkeuring zijn toegestaan.
+      CIS v7.0.0 heeft voor deze control alleen een UI-auditprocedure. Open Teams admin center > Teams-
+      apps > Apps beheren > Acties > Org-wide app settings. Controleer: Third-party apps 'Let users
+      install and use available apps by default' = Uit; Custom apps 'Let users install and use available
+      apps by default' = Uit; Custom apps 'Let users interact with custom apps in preview' = Uit. Maak
+      een screenshot.
 
   - id: "8.5.1"
     title: "Ensure anonymous users can't join a meeting"
@@ -2394,7 +2393,7 @@ controls:
     title_nl: "Gebruikers kunnen verdachte Teams-berichten melden"
     section: "8"
     level: L1
-    profile: E3
+    profile: E5
     automated: true
     impact: Laag
     datasets: [teams.messagingPolicies, exo.reportSubmissionPolicy]
@@ -2499,7 +2498,7 @@ controls:
     title_nl: "Gevoeligheidslabels zijn beschikbaar in Power BI"
     section: "9"
     level: L1
-    profile: E5
+    profile: E3
     automated: true
     impact: Laag
     datasets: [fabric.tenantSettings]

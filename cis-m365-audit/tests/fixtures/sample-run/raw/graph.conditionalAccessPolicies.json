@@ -100,7 +100,8 @@
         "signInFrequency": {
           "isEnabled": true,
           "type": "hours",
-          "value": 4
+          "value": 4,
+          "frequencyInterval": "timeBased"
         },
         "persistentBrowser": {
           "isEnabled": true,
@@ -147,6 +148,9 @@
         "applications": {
           "includeApplications": [
             "All"
+          ],
+          "excludeApplications": [
+            "app-x"
           ]
         },
         "signInRiskLevels": [
@@ -211,7 +215,10 @@
           "includeApplications": [
             "Office365"
           ]
-        }
+        },
+        "clientAppTypes": [
+          "browser"
+        ]
       },
       "sessionControls": {
         "applicationEnforcedRestrictions": {

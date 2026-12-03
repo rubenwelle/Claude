@@ -1,6 +1,10 @@
 """Privileged Identity Management en toegangsbeoordelingen (5.3.x)."""
+import datetime as _dt
+import re
+
 from ..model import failed, passed
 from ..params import param
+from ..rawdata import MissingDataset
 from . import check
 from .entra import ADMIN_ROLES
 
@@ -9,24 +13,46 @@ PRA = "e8611ab8-c189-46e8-94e1-60213ab1f814"
 
 
 @check("5.3.1")
-def pim_used(raw):
-    permanent = []
+def privileged_assignments_activated(raw):
+    """CIS: voor elke actieve toewijzing van een bevoorrechte rol (isPrivileged): gebruikers en groepen
+    assignmentType = Activated (Assigned alleen voor maximaal 2 break-glass Global Administrators);
+    service principals assignmentType = Assigned met een endDateTime."""
+    try:
+        defs = {d.get("id"): d.get("displayName") for d in raw.list("graph.privilegedRoleDefinitions")}
+        defs.update({d.get("templateId"): d.get("displayName") for d in raw.list("graph.privilegedRoleDefinitions") if d.get("templateId")})
+        source = "isPrivileged-roldefinities"
+    except MissingDataset:
+        defs, source = dict(ADMIN_ROLES), "vaste lijst (privileged-roldefinities niet opgehaald; collector ouder dan 0.5.0)"
+    violations, permanent_ga = [], []
     for a in raw.list("graph.roleAssignmentScheduleInstances"):
-        if a.get("roleDefinitionId") not in ADMIN_ROLES or a.get("assignmentType") != "Assigned" or a.get("endDateTime"):
+        role = defs.get(a.get("roleDefinitionId"))
+        if role is None:
             continue
         pr = a.get("principal") or {}
-        permanent.append({"role": ADMIN_ROLES[a["roleDefinitionId"]], "principal": pr.get("userPrincipalName") or pr.get("displayName") or a.get("principalId")})
-    eligible = len([e for e in raw.list("graph.roleEligibilitySchedules") if e.get("roleDefinitionId") in ADMIN_ROLES])
-    ga = [p for p in permanent if p["role"] == "Global Administrator"]
-    other = [p for p in permanent if p["role"] != "Global Administrator"]
+        kind = (pr.get("@odata.type") or "#microsoft.graph.user").split(".")[-1]
+        who = pr.get("userPrincipalName") or pr.get("displayName") or a.get("principalId")
+        row = {"role": role, "principal": who, "type": kind, "assignmentType": a.get("assignmentType"),
+               "endDateTime": a.get("endDateTime")}
+        if kind == "servicePrincipal":
+            if a.get("assignmentType") != "Assigned" or not a.get("endDateTime"):
+                violations.append({**row, "probleem": "service principal zonder einddatum"})
+        elif a.get("assignmentType") != "Activated":
+            if a.get("roleDefinitionId") == GLOBAL_ADMIN and kind == "user":
+                permanent_ga.append(row)
+            else:
+                violations.append({**row, "probleem": "permanent toegewezen (niet via PIM geactiveerd)"})
     mx = param("max_permanent_global_admins")
-    ev = {"permanentAssignments": permanent, "eligibleAssignments": eligible}
-    expected = f"Bevoorrechte rollen via PIM (eligible); permanent alleen maximaal {mx} break-glass Global Administrators"
-    if other or len(ga) > mx or eligible == 0:
-        return failed(f"{len(permanent)} permanente toewijzing(en) van bevoorrechte rollen, {eligible} via PIM",
-                      expected=expected, actual=ev, evidence=ev)
-    return passed(f"Beheerrollen via PIM ({eligible} eligible); {len(ga)} permanente GA (break-glass?)",
-                  expected=expected, actual=ev, evidence=ev)
+    if len(permanent_ga) > mx:
+        violations += [{**r, "probleem": f"meer dan {mx} permanente Global Administrators"} for r in permanent_ga]
+    ev = {"bron": source, "violations": violations, "permanentGlobalAdmins": permanent_ga}
+    expected = (f"Bevoorrechte rollen: gebruikers/groepen alleen Activated (PIM); permanent alleen maximaal {mx} break-glass "
+                "Global Administrators; service principals Assigned met einddatum")
+    if violations:
+        return failed(f"{len(violations)} toewijzing(en) van bevoorrechte rollen voldoen niet", expected=expected,
+                      actual=violations[:25], evidence=ev)
+    names = ", ".join(r["principal"] for r in permanent_ga)
+    note = f"; {len(permanent_ga)} permanente Global Administrator(s) ({names}): bevestig dat dit de goedgekeurde break-glass-accounts zijn" if permanent_ga else ""
+    return passed(f"Bevoorrechte rollen worden via PIM geactiveerd{note}", expected=expected, actual=ev, evidence=ev)
 
 
 def _approval(raw, role_id, label):
@@ -52,31 +78,87 @@ def pra_activation_approval(raw):
     return _approval(raw, PRA, "Privileged Role Administrator")
 
 
-def _reviews(raw, predicate):
-    rows = []
-    for d in raw.list("graph.accessReviews"):
-        scope = str(d.get("scope") or "") + str(d.get("instanceEnumerationScope") or "")
-        rec = ((d.get("settings") or {}).get("recurrence") or {}).get("pattern")
-        rows.append({"displayName": d.get("displayName"), "status": d.get("status"), "recurring": bool(rec),
-                     "autoApply": (d.get("settings") or {}).get("autoApplyDecisionsEnabled"), "match": predicate(scope.lower())})
-    return rows
+def _review_settings(d, default_decision):
+    st = d.get("settings") or {}
+    rec = st.get("recurrence") or {}
+    problems = []
+    if ((rec.get("pattern") or {}).get("type")) not in ("absoluteMonthly", "weekly"):
+        problems.append(f"frequentie {((rec.get('pattern') or {}).get('type'))}")
+    if not d.get("reviewers"):
+        problems.append("geen reviewers")
+    for k in ("mailNotificationsEnabled", "reminderNotificationsEnabled", "justificationRequiredOnApproval",
+              "autoApplyDecisionsEnabled"):
+        if st.get(k) is not True:
+            problems.append(f"{k} uit")
+    if (st.get("instanceDurationInDays") or 999) > 14:
+        problems.append(f"duur {st.get('instanceDurationInDays')} dagen")
+    if st.get("defaultDecision") != default_decision:
+        problems.append(f"defaultDecision {st.get('defaultDecision')}")
+    return st, rec, problems
+
+
+def _scope_text(d, key):
+    sc = d.get("scope") or {}
+    parts = [sc.get("query") or ""] + [x.get("query") or "" for x in sc.get(key) or []]
+    return " ".join(parts)
 
 
 @check("5.3.2")
 def guest_access_reviews(raw):
-    rows = _reviews(raw, lambda s: "guest" in s)
-    good = [r["displayName"] for r in rows if r["match"] and r["recurring"] and r["status"] not in ("Completed",)]
-    expected = "Actieve, terugkerende toegangsbeoordeling voor gastgebruikers"
+    rows = []
+    for d in raw.list("graph.accessReviews"):
+        text = _scope_text(d, "resourceScopes")
+        if not re.search(r"userType eq 'Guest'", text, re.I):
+            continue
+        st, rec, problems = _review_settings(d, "Deny")
+        if (rec.get("range") or {}).get("type") != "noEnd":
+            problems.append("einde ingesteld")
+        rows.append({"displayName": d.get("displayName"), "problemen": problems})
+    good = [r["displayName"] for r in rows if not r["problemen"]]
+    expected = ("Toegangsbeoordeling voor gasten: maandelijks of vaker, reviewers, meldingen en herinneringen aan, reden "
+                "verplicht, max. 14 dagen, automatisch toepassen, bij geen reactie toegang verwijderen, geen einddatum")
     if good:
         return passed(f"Toegangsbeoordeling voor gasten: {', '.join(good)}", expected=expected, actual=good, evidence={"reviews": rows})
-    return failed("Geen terugkerende toegangsbeoordeling voor gasten", expected=expected, actual=rows, evidence={"reviews": rows})
+    return failed("Geen toegangsbeoordeling voor gasten die aan alle CIS-voorwaarden voldoet", expected=expected, actual=rows,
+                  evidence={"reviews": rows})
+
+
+REVIEW_ROLES = {
+    "62e90394-69f5-4237-9190-012177145e10": "Global Administrator",
+    "e8611ab8-c189-46e8-94e1-60213ab1f814": "Privileged Role Administrator",
+    "29232cdf-9323-42fd-ade2-1d097af3e4de": "Exchange Administrator",
+    "f28a1f50-f6e7-4571-818b-6a12f2af6b6c": "SharePoint Administrator",
+    "69091246-20e8-4a56-aa4d-066075b2a7a8": "Teams Administrator",
+    "194ae4cb-b126-40b2-bd5b-6091b380977d": "Security Administrator",
+}
 
 
 @check("5.3.3")
 def role_access_reviews(raw):
-    rows = _reviews(raw, lambda s: "roledefinition" in s or "roleassignmentscheduleinstances" in s or "roleeligibility" in s)
-    good = [r["displayName"] for r in rows if r["match"] and r["recurring"] and r["status"] not in ("Completed",)]
-    expected = "Actieve, terugkerende toegangsbeoordeling voor bevoorrechte rollen"
-    if good:
-        return passed(f"Toegangsbeoordeling voor rollen: {', '.join(good)}", expected=expected, actual=good, evidence={"reviews": rows})
-    return failed("Geen terugkerende toegangsbeoordeling voor bevoorrechte rollen", expected=expected, actual=rows, evidence={"reviews": rows})
+    now = _dt.date.today().isoformat()
+    covered, rows = set(), []
+    for d in raw.list("graph.accessReviews"):
+        text = _scope_text(d, "resourceScopes")
+        if "/directory/roleDefinitions/" not in text:
+            continue
+        roles = {rid for rid in REVIEW_ROLES if rid in text}
+        if not roles:
+            continue
+        st, rec, problems = _review_settings(d, "None")
+        principals = _scope_text(d, "principalScopes")
+        if "/v1.0/users" not in principals or "/v1.0/groups" not in principals:
+            problems.append("niet voor eligible en actieve toewijzingen (users en groups)")
+        start = str((rec.get("range") or {}).get("startDate") or "")
+        if not start or start > now:
+            problems.append(f"startdatum {start or 'leeg'}")
+        rows.append({"displayName": d.get("displayName"), "roles": sorted(REVIEW_ROLES[r] for r in roles), "problemen": problems})
+        if not problems:
+            covered |= roles
+    missing = sorted(REVIEW_ROLES[r] for r in set(REVIEW_ROLES) - covered)
+    expected = ("Voor elk van de 6 rollen (GA, PRA, Exchange, SharePoint, Teams, Security Administrator) een toegangsbeoordeling: "
+                "eligible en actief, maandelijks of vaker, reviewers, meldingen en herinneringen, reden verplicht, max. 14 dagen, "
+                "automatisch toepassen, bij geen reactie geen wijziging")
+    ev = {"reviews": rows, "rolesWithoutValidReview": missing}
+    if missing:
+        return failed(f"Geen geldige toegangsbeoordeling voor: {', '.join(missing)}", expected=expected, actual=rows, evidence=ev)
+    return passed("Alle 6 bevoorrechte rollen hebben een geldige toegangsbeoordeling", expected=expected, actual=rows, evidence=ev)

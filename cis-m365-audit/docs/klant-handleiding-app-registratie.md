@@ -90,8 +90,8 @@ als **Application permissions** (niet *Delegated*).
 > aangepaste scripts) kan uitlezen. Daarom is dit recht nodig. Onze software voert
 > in SharePoint uitsluitend leesopdrachten uit, en de toegang werkt alleen met het
 > certificaat op de laptop van de auditor. Wilt u dit recht niet geven, sla het dan
-> over: de betreffende controls (7.2.2, 7.2.4, 7.2.7 t/m 7.2.11, 7.3.1, 7.3.3,
-> 7.3.4) beoordelen we dan samen met u via schermafdrukken.
+> over: de betreffende controls (7.2.2, 7.2.4, 7.2.7 t/m 7.2.11 en 7.3.1)
+> beoordelen we dan samen met u via schermafdrukken.
 
 Geef **geen** Power BI Service-rechten, ook niet als u Fabric meeneemt (zie stap 6).
 

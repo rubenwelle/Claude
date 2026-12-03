@@ -60,10 +60,26 @@ def admin_accounts_cloud_only(raw):
 
 @check("1.1.3")
 def global_admin_count(raw):
-    admins = sorted({m.get("userPrincipalName") or m.get("id") for _, m in _role_members(raw, GLOBAL_ADMIN)
-                     if m.get("@odata.type", "#microsoft.graph.user") == "#microsoft.graph.user"})
+    # CIS: directe GA-leden plus de gebruikers in groepen die de GA-rol hebben, uniek geteld
+    try:
+        group_members = {g.get("groupId"): g.get("members") or [] for g in raw.list("graph.roleGroupMembers")}
+    except MissingDataset:
+        group_members = None  # oudere run zonder deze dataset
+    admins, groups = set(), []
+    for _, m in _role_members(raw, GLOBAL_ADMIN):
+        kind = m.get("@odata.type", "#microsoft.graph.user")
+        if kind == "#microsoft.graph.user":
+            admins.add(m.get("userPrincipalName") or m.get("id"))
+        elif kind == "#microsoft.graph.group":
+            groups.append(m.get("displayName") or m.get("id"))
+            for gm in (group_members or {}).get(m.get("id"), []):
+                if gm.get("@odata.type", "#microsoft.graph.user") == "#microsoft.graph.user":
+                    admins.add(gm.get("userPrincipalName") or gm.get("id"))
+    admins = sorted(admins)
     n = len(admins)
-    ev = {"globalAdmins": admins, "count": n}
+    ev = {"globalAdmins": admins, "count": n, "groupsWithGlobalAdminRole": groups}
+    if groups and group_members is None:
+        ev["let op"] = "groepsleden niet opgehaald in deze run (collector ouder dan 0.5.0)"
     expected = "2 t/m 4 Global Administrators"
     if 2 <= n <= 4:
         return passed(f"{n} Global Administrators", expected=expected, actual=n, evidence=ev)
@@ -154,7 +170,7 @@ def idle_session_timeout(raw):
     'app enforced restrictions' voor Exchange/SharePoint zodat het alleen voor onbeheerde apparaten geldt.
     Zonder activityBasedTimeoutPolicies-dataset (oudere runs) valt de check terug op de SharePoint-instelling."""
     expected = ("Idle session timeout (M365 admin center) ingeschakeld, maximaal 3 uur, en een ingeschakeld "
-                "CA-beleid met 'Use app enforced restrictions' voor Office 365 / Exchange / SharePoint")
+                "CA-beleid met 'Use app enforced restrictions', alleen app Office 365 en alleen client-app Browser")
     try:
         policies = raw.list("graph.activityBasedTimeoutPolicies")
     except MissingDataset:
@@ -166,16 +182,17 @@ def idle_session_timeout(raw):
                 apps = (json.loads(d).get("ActivityBasedTimeoutPolicy") or {}).get("ApplicationPolicies") or []
             except (TypeError, ValueError):
                 continue
-            for a in apps:
+            for a in apps[:1]:  # CIS-script: ApplicationPolicies[0]
                 secs = _timespan_seconds(a.get("WebSessionIdleTimeout"))
                 timeouts.append({"policy": p.get("displayName"), "applicationId": a.get("ApplicationId"),
                                  "webSessionIdleTimeout": a.get("WebSessionIdleTimeout"), "seconds": secs})
     ca = [{"name": p.get("displayName"), "state": p.get("state"),
-           "apps": ((p.get("conditions") or {}).get("applications") or {}).get("includeApplications") or []}
+           "apps": ((p.get("conditions") or {}).get("applications") or {}).get("includeApplications") or [],
+           "clientAppTypes": (p.get("conditions") or {}).get("clientAppTypes") or []}
           for p in raw.list("graph.conditionalAccessPolicies")
           if (((p.get("sessionControls") or {}).get("applicationEnforcedRestrictions") or {}).get("isEnabled"))]
-    ca_ok = [c for c in ca if c["state"] == "enabled" and
-             set(c["apps"]) & {"Office365", "All", "00000002-0000-0ff1-ce00-000000000000", "00000003-0000-0ff1-ce00-000000000000"}]
+    # CIS-script: precies één app 'Office365', precies één client-app 'browser', ingeschakeld
+    ca_ok = [c for c in ca if c["state"] == "enabled" and c["apps"] == ["Office365"] and c["clientAppTypes"] == ["browser"]]
     ev = {"timeouts": timeouts, "appEnforcedRestrictionPolicies": ca}
     ok_timeouts = [t for t in timeouts if t["seconds"] and t["seconds"] <= 10800]
     if not timeouts:
@@ -188,7 +205,7 @@ def idle_session_timeout(raw):
     t = min(ok_timeouts, key=lambda t: t["seconds"])
     if not ca_ok:
         return failed(f"Idle session timeout {t['webSessionIdleTimeout']}, maar geen ingeschakeld CA-beleid met "
-                      "'app enforced restrictions' voor Office 365 / Exchange / SharePoint", expected=expected,
+                      "'app enforced restrictions' voor alleen Office 365 en alleen Browser", expected=expected,
                       actual=ev, evidence=ev)
     return passed(f"Idle session timeout {t['webSessionIdleTimeout']}; CA-beleid: {', '.join(c['name'] for c in ca_ok)}",
                   expected=expected, actual=ev, evidence=ev)
@@ -254,10 +271,11 @@ def bookings_restricted(raw):
     pols = [{"Identity": p.get("Identity"), "IsDefault": p.get("IsDefault"),
              "BookingsMailboxCreationEnabled": p.get("BookingsMailboxCreationEnabled")} for p in raw.list("exo.owaMailboxPolicies")]
     ev = {"BookingsEnabled": org.get("BookingsEnabled"), "owaPolicies": pols}
-    expected = "Bookings uit, of gedeelde Bookings-pagina's alleen via een apart OWA-beleid voor geselecteerde gebruikers"
+    expected = "BookingsMailboxCreationEnabled = False in OwaMailboxPolicy-Default, of BookingsEnabled = False (organisatie)"
     if org.get("BookingsEnabled") is False:
         return passed("Bookings staat organisatiebreed uit", expected=expected, actual=ev, evidence=ev)
-    default = next((p for p in pols if p["IsDefault"]), None)
+    default = next((p for p in pols if p["Identity"] == "OwaMailboxPolicy-Default"), None) or \
+        next((p for p in pols if p["IsDefault"]), None)
     if default and default["BookingsMailboxCreationEnabled"] is False:
         return passed("Gedeelde Bookings-pagina's zijn beperkt tot geselecteerde gebruikers", expected=expected, actual=ev, evidence=ev)
     return failed("Alle gebruikers kunnen gedeelde Bookings-pagina's maken", expected=expected, actual=ev, evidence=ev)

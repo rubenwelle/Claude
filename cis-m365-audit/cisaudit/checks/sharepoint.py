@@ -1,4 +1,4 @@
-from ..model import failed, passed
+from ..model import MANUAL, CheckResult, failed, passed
 from ..rawdata import MissingDataset
 from . import check, labelled, setting_check
 
@@ -43,15 +43,19 @@ def spo_external_sharing(raw):
 
 @check("7.2.6")
 def spo_domain_allowlist(raw):
+    # CIS: SharingCapability = Disabled, OF SharingDomainRestrictionMode = AllowList met domeinen in SharingAllowedDomainList
+    cap, _ = _spo_value(raw, "sharingCapability", "SharingCapability")
     mode, src = _spo_value(raw, "sharingDomainRestrictionMode", "SharingDomainRestrictionMode")
     allowed, _ = _spo_value(raw, "sharingAllowedDomainList", "SharingAllowedDomainList")
-    blocked, _ = _spo_value(raw, "sharingBlockedDomainList", "SharingBlockedDomainList")
-    ev = {"sharingDomainRestrictionMode": mode, "sharingAllowedDomainList": allowed,
-          "sharingBlockedDomainList": blocked, "bron": src}
-    expected = "sharingDomainRestrictionMode = allowList"
-    if (mode or "").lower() == "allowlist":
-        return passed("Extern delen beperkt tot een lijst met toegestane domeinen", expected=expected, actual=mode, evidence=ev)
-    return failed(f"Geen domein-allowlist voor extern delen ({mode})", expected=expected, actual=mode, evidence=ev)
+    allowed_list = [d for d in (allowed.split() if isinstance(allowed, str) else (allowed or [])) if d]
+    ev = {"sharingCapability": cap, "sharingDomainRestrictionMode": mode, "sharingAllowedDomainList": allowed_list, "bron": src}
+    expected = "SharingCapability = Disabled, of SharingDomainRestrictionMode = AllowList met toegestane domeinen"
+    if (cap or "").lower() == "disabled":
+        return passed("Extern delen staat uit", expected=expected, actual=ev, evidence=ev)
+    if (mode or "").lower() == "allowlist" and allowed_list:
+        return passed(f"Extern delen beperkt tot {len(allowed_list)} toegestane domein(en); controleer of die vertrouwd zijn",
+                      expected=expected, actual=ev, evidence=ev)
+    return failed(f"Extern delen niet beperkt tot toegestane domeinen (modus {mode})", expected=expected, actual=ev, evidence=ev)
 
 
 @check("7.2.5")
@@ -87,19 +91,32 @@ def onedrive_sharing(raw):
 
 @check("7.2.7")
 def default_link_type(raw):
-    return _spo(raw, {"DefaultSharingLinkType": "Direct"}, "Standaard deellink is 'specifieke personen'",
-                "Standaard deellink is ruimer dan 'specifieke personen'")
+    return _spo(raw, {"DefaultSharingLinkType": labelled("Direct of Internal", lambda v: v in ("Direct", "Internal"))},
+                "Standaard deellink is 'specifieke personen' of 'alleen de organisatie'",
+                "Standaard deellink is 'iedereen met de link'")
 
 
 @check("7.2.8")
 def sharing_security_group(raw):
+    # CIS: SharingCapability = Disabled is altijd compliant; anders moet WhoCanShareAuthenticatedGuestAllowList
+    # minstens één beveiligingsgroep-GUID bevatten
     t = raw.get("spo.tenant")
-    groups = [g for g in (t.get("GuestSharingGroupAllowListInTenantByPrincipalIdentity") or []) if g]
-    legacy = t.get("WhoCanShareAllowListInTenant")
-    ev = {"GuestSharingGroupAllowListInTenantByPrincipalIdentity": groups, "WhoCanShareAllowListInTenant": legacy}
-    expected = "Extern delen beperkt tot specifieke beveiligingsgroepen"
-    if groups or (legacy and str(legacy).strip() not in ("", "None")):
-        return passed("Extern delen is beperkt tot beveiligingsgroepen", expected=expected, actual=ev, evidence=ev)
+    if isinstance(t, list):
+        t = t[0] if t else {}
+    cap = t.get("SharingCapability")
+    expected = "SharingCapability = Disabled, of WhoCanShareAuthenticatedGuestAllowList bevat minstens één beveiligingsgroep"
+    if str(cap).lower() == "disabled":
+        return passed("Extern delen staat uit", expected=expected, actual={"SharingCapability": cap}, evidence={"SharingCapability": cap})
+    if "WhoCanShareAuthenticatedGuestAllowList" not in t:
+        return CheckResult(MANUAL, "WhoCanShareAuthenticatedGuestAllowList niet opgehaald (collector ouder dan 0.5.0); "
+                           "controleer handmatig", expected=expected,
+                           evidence={"SharingCapability": cap, "WhoCanShareAllowListInTenant": t.get("WhoCanShareAllowListInTenant")})
+    groups = [g for g in (t.get("WhoCanShareAuthenticatedGuestAllowList") or []) if str(g).strip()]
+    if isinstance(t.get("WhoCanShareAuthenticatedGuestAllowList"), str):
+        groups = [t["WhoCanShareAuthenticatedGuestAllowList"]] if t["WhoCanShareAuthenticatedGuestAllowList"].strip() else []
+    ev = {"SharingCapability": cap, "WhoCanShareAuthenticatedGuestAllowList": groups}
+    if groups:
+        return passed(f"Extern delen is beperkt tot {len(groups)} beveiligingsgroep(en)", expected=expected, actual=ev, evidence=ev)
     return failed("Extern delen is niet beperkt tot beveiligingsgroepen", expected=expected, actual=ev, evidence=ev)
 
 
@@ -130,32 +147,3 @@ def infected_file_download(raw):
     return _spo(raw, {"DisallowInfectedFileDownload": True}, "Downloaden van geïnfecteerde bestanden is geblokkeerd",
                 "Geïnfecteerde bestanden kunnen gedownload worden")
 
-
-def _sites(raw, personal):
-    rows = []
-    for s in raw.list("spo.sites"):
-        is_personal = "-my.sharepoint.com/personal/" in (s.get("Url") or "").lower() or (s.get("Template") or "").upper().startswith("SPSPERS")
-        if is_personal == personal:
-            rows.append(s)
-    return rows
-
-
-def _script_check(raw, personal, label):
-    sites = _sites(raw, personal)
-    allowed = [s.get("Url") for s in sites if str(s.get("DenyAddAndCustomizePages")).lower() == "disabled"]
-    ev = {"sites": len(sites), "customScriptAllowed": allowed[:200], "count": len(allowed)}
-    expected = f"DenyAddAndCustomizePages = Enabled op alle {label}"
-    if allowed:
-        return failed(f"Aangepaste scripts toegestaan op {len(allowed)} van {len(sites)} {label}", expected=expected,
-                      actual=allowed[:20], evidence=ev)
-    return passed(f"Aangepaste scripts geblokkeerd op alle {len(sites)} {label}", expected=expected, actual=[], evidence=ev)
-
-
-@check("7.3.3")
-def custom_script_personal(raw):
-    return _script_check(raw, True, "persoonlijke sites")
-
-
-@check("7.3.4")
-def custom_script_sites(raw):
-    return _script_check(raw, False, "sitecollecties")

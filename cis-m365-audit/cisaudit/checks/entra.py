@@ -1,3 +1,4 @@
+import datetime as _dt
 import json
 
 from ..model import MANUAL, CheckResult, failed, passed
@@ -29,11 +30,6 @@ CIS_ADMIN_ROLES = {
 }
 
 
-def covered_admin_roles(p):
-    """Welke CIS-beheerrollen een CA-beleid dekt (alle gebruikers = alle rollen)."""
-    roles = set(CIS_ADMIN_ROLES) if _all_users(p) else set(_cond(p, "users", "includeRoles"))
-    return (roles - set(_cond(p, "users", "excludeRoles"))) & set(CIS_ADMIN_ROLES)
-
 
 # ------------------------------------------------------------- helpers Conditional Access
 def _enabled(p):
@@ -52,26 +48,39 @@ def _all_apps(p):
 
 
 def _requires_mfa(p):
+    # CIS: builtInControls bevat mfa OF authenticationStrength.id is ingevuld
     g = p.get("grantControls") or {}
-    if g.get("authenticationStrength"):
-        return True
-    controls = g.get("builtInControls") or []
-    if "mfa" not in controls:
-        return False
-    # Met OR en andere controls (bijv. compliantDevice) wordt MFA niet afgedwongen
-    return len(controls) == 1 or (g.get("operator") or "OR") == "AND"
+    return "mfa" in (g.get("builtInControls") or []) or bool((g.get("authenticationStrength") or {}).get("id"))
 
 
-def _unconditional(p):
-    """Geldt het beleid altijd (geen risico-, platform- of locatievoorwaarden)?"""
+
+def _narrowing_conditions(p):
+    """Voorwaarden die het bereik van een beleid beperken. CIS toetst ze in 5.2.2.1/5.2.2.2 niet, maar een beleid
+    dat bijvoorbeeld alleen voor Android of alleen bij aanmeldrisico geldt, moet de auditor zelf beoordelen."""
     c = p.get("conditions") or {}
-    if c.get("signInRiskLevels") or c.get("userRiskLevels") or c.get("servicePrincipalRiskLevels"):
-        return False
-    if (c.get("platforms") or {}).get("includePlatforms") not in (None, [], ["all"]):
-        return False
-    if (c.get("locations") or {}).get("includeLocations") not in (None, [], ["All"]):
-        return False
-    return (c.get("clientAppTypes") or ["all"]) == ["all"]
+    out = {}
+    for k in ("signInRiskLevels", "userRiskLevels", "servicePrincipalRiskLevels"):
+        if c.get(k):
+            out[k] = c[k]
+    plat = (c.get("platforms") or {}).get("includePlatforms")
+    if plat not in (None, [], ["all"]):
+        out["platforms"] = plat
+    loc = (c.get("locations") or {}).get("includeLocations")
+    if loc not in (None, [], ["All"]):
+        out["locations"] = loc
+    if (c.get("clientAppTypes") or ["all"]) != ["all"]:
+        out["clientAppTypes"] = c["clientAppTypes"]
+    return out
+
+
+def _conditional_result(good_policies, expected, ev, ok_text):
+    """PASS als minstens één passend beleid geen beperkende voorwaarden heeft; anders MANUAL met uitleg."""
+    plain = [p for p in good_policies if not _narrowing_conditions(p)]
+    if plain:
+        return None
+    detail = "; ".join(f"'{p.get('displayName')}' alleen bij {_narrowing_conditions(p)}" for p in good_policies)
+    return CheckResult(MANUAL, f"{ok_text} voldoet aan de CIS-criteria, maar geldt alleen onder voorwaarden ({detail}); "
+                       "beoordeel of dit alle aanmeldingen dekt", expected=expected, evidence=ev)
 
 
 def _blocks(p):
@@ -99,35 +108,48 @@ def _summary(p):
 
 @check("5.2.2.1")
 def mfa_admin_roles(raw):
-    pols = [p for p in raw.list("graph.conditionalAccessPolicies")
-            if _enabled(p) and _all_apps(p) and _requires_mfa(p) and _unconditional(p)]
-    covered = set()
-    used = []
+    # CIS: één ingeschakeld beleid met includeRoles = de beheerrollen, alle resources, MFA of authenticatiesterkte
+    # 'All resources ... with no exclusions' (CIS-UI-procedure)
+    pols = [p for p in raw.list("graph.conditionalAccessPolicies") if _enabled(p) and _all_apps(p) and _requires_mfa(p)
+            and not _cond(p, "applications", "excludeApplications")]
+    rows = []
     for p in pols:
-        roles = covered_admin_roles(p)
-        if roles:
-            covered |= roles
-            used.append(_summary(p))
-    missing = sorted(CIS_ADMIN_ROLES[r] for r in set(CIS_ADMIN_ROLES) - covered)
-    expected = "Ingeschakeld CA-beleid met MFA voor alle cloud-apps dat alle bevoorrechte rollen dekt"
-    ev = {"matchingPolicies": used, "uncoveredRoles": missing}
-    if missing:
-        return failed(f"MFA niet afgedwongen voor {len(missing)} beheerrol(len)", expected=expected,
-                      actual=missing, evidence=ev)
-    return passed(f"MFA afgedwongen voor alle beheerrollen via {len(used)} beleid(sregel)s", expected=expected,
-                  actual=[u["displayName"] for u in used], evidence=ev)
+        roles = set(_cond(p, "users", "includeRoles"))
+        missing = sorted(CIS_ADMIN_ROLES[r] for r in set(CIS_ADMIN_ROLES) - roles)
+        rows.append({**_summary(p), "missingRoles": missing,
+                     "excludeApplications": _cond(p, "applications", "excludeApplications")})
+    good = [r for r in rows if not r["missingRoles"]]
+    expected = "Ingeschakeld CA-beleid: includeRoles bevat de 15 CIS-beheerrollen, alle resources zonder uitsluitingen, MFA of authenticatiesterkte"
+    ev = {"candidatePolicies": rows}
+    if good:
+        cond = _conditional_result([p for p in pols if p.get("id") in {r["id"] for r in good}], expected, ev, "MFA-beleid voor beheerders")
+        if cond:
+            return cond
+        excl = sorted({x for r in good for x in r["excludeUsers"] + r["excludeGroups"]})
+        note = f" ({len(excl)} uitsluiting(en): moeten gedocumenteerd zijn en jaarlijks beoordeeld)" if excl else ""
+        return passed(f"MFA voor beheerrollen via: {', '.join(r['displayName'] for r in good)}{note}", expected=expected,
+                      actual=[r["displayName"] for r in good], evidence=ev)
+    best = min((r for r in rows if len(r["missingRoles"]) < len(CIS_ADMIN_ROLES)), key=lambda r: len(r["missingRoles"]), default=None)
+    detail = f"; dichtstbij: '{best['displayName']}' mist {', '.join(best['missingRoles'])}" if best else ""
+    return failed(f"Geen beleid dat MFA afdwingt voor alle 15 CIS-beheerrollen{detail}", expected=expected,
+                  actual=[r["displayName"] for r in rows], evidence=ev)
 
 
 @check("5.2.2.2")
 def mfa_all_users(raw):
+    # 'All resources ... with no exclusions' (CIS-UI-procedure)
     pols = [p for p in raw.list("graph.conditionalAccessPolicies")
-            if _enabled(p) and _all_apps(p) and _all_users(p) and _requires_mfa(p) and _unconditional(p)]
-    expected = "Ingeschakeld CA-beleid: alle gebruikers, alle cloud-apps, MFA vereist"
-    ev = {"matchingPolicies": [_summary(p) for p in pols]}
+            if _enabled(p) and _all_apps(p) and _all_users(p) and _requires_mfa(p)
+            and not _cond(p, "applications", "excludeApplications")]
+    expected = "Ingeschakeld CA-beleid: alle gebruikers, alle resources zonder uitsluitingen, MFA of authenticatiesterkte"
+    ev = {"matchingPolicies": [{**_summary(p), "voorwaarden": _narrowing_conditions(p)} for p in pols]}
     if pols:
+        cond = _conditional_result(pols, expected, ev, "MFA-beleid voor alle gebruikers")
+        if cond:
+            return cond
         excl = sorted({u for p in pols for u in _cond(p, "users", "excludeUsers")} |
                       {g for p in pols for g in _cond(p, "users", "excludeGroups")})
-        note = f" ({len(excl)} uitzondering(en): controleer of dit alleen break-glass-accounts zijn)" if excl else ""
+        note = f" ({len(excl)} uitsluiting(en): moeten gedocumenteerd zijn en jaarlijks beoordeeld)" if excl else ""
         return passed(f"MFA afgedwongen voor alle gebruikers{note}", expected=expected,
                       actual=[p.get("displayName") for p in pols], evidence=ev)
     return failed("Geen ingeschakeld CA-beleid dat MFA afdwingt voor alle gebruikers", expected=expected,
@@ -175,9 +197,12 @@ def restrict_tenant_creation(raw):
 def user_consent_disabled(raw):
     grants = (raw.get("graph.authorizationPolicy").get("defaultUserRolePermissions") or {}).get(
         "permissionGrantPoliciesAssigned") or []
-    self_consent = [g for g in grants if g.lower().startswith("managepermissiongrantsforself.")]
+    # CIS: alleen deze twee waarden laten de audit falen
+    bad_values = {"managepermissiongrantsforself.microsoft-user-default-low",
+                  "managepermissiongrantsforself.microsoft-user-default-legacy"}
+    self_consent = [g for g in grants if g.lower() in bad_values]
     ev = {"permissionGrantPoliciesAssigned": grants}
-    expected = "Geen 'ManagePermissionGrantsForSelf.*'-beleid toegewezen aan gebruikers"
+    expected = "permissionGrantPoliciesAssigned bevat niet microsoft-user-default-low of microsoft-user-default-legacy"
     if self_consent:
         return failed("Gebruikers kunnen zelf toestemming geven aan apps", expected=expected, actual=self_consent,
                       evidence=ev)
@@ -186,6 +211,16 @@ def user_consent_disabled(raw):
 
 def _user_perms(raw):
     return raw.get("graph.authorizationPolicy").get("defaultUserRolePermissions") or {}
+
+
+@check("5.1.3.1")
+def users_cannot_create_security_groups(raw):
+    val = _user_perms(raw).get("allowedToCreateSecurityGroups")
+    ev = {"allowedToCreateSecurityGroups": val}
+    expected = "allowedToCreateSecurityGroups = false"
+    if val is False:
+        return passed("Gebruikers kunnen geen beveiligingsgroepen maken", expected=expected, actual=val, evidence=ev)
+    return failed("Gebruikers kunnen beveiligingsgroepen maken", expected=expected, actual=val, evidence=ev)
 
 
 @check("5.1.2.2")
@@ -210,12 +245,12 @@ def bitlocker_self_service(raw):
 @check("5.1.5.2")
 def admin_consent_workflow(raw):
     p = raw.get("graph.adminConsentRequestPolicy")
-    reviewers = p.get("reviewers") or []
-    ev = {"isEnabled": p.get("isEnabled"), "reviewers": reviewers}
-    expected = "isEnabled = true met minstens één reviewer"
-    if p.get("isEnabled") and reviewers:
-        return passed(f"Admin consent workflow staat aan ({len(reviewers)} reviewer(s))", expected=expected, actual=ev, evidence=ev)
-    return failed("Admin consent workflow staat uit of heeft geen reviewers", expected=expected, actual=ev, evidence=ev)
+    ev = {"isEnabled": p.get("isEnabled"), "notifyReviewers": p.get("notifyReviewers"),
+          "remindersEnabled": p.get("remindersEnabled"), "reviewers": len(p.get("reviewers") or [])}
+    expected = "isEnabled = true"
+    if p.get("isEnabled") is True:
+        return passed("Gebruikers kunnen beheerderstoestemming aanvragen", expected=expected, actual=ev, evidence=ev)
+    return failed("Admin consent workflow staat uit", expected=expected, actual=ev, evidence=ev)
 
 
 GUEST_ROLES = {
@@ -394,25 +429,44 @@ def _iso_days(d):
     return y * 365 + mo * 30 + dd
 
 
-def _app_restriction(raw, kind, restriction):
-    pol = raw.get("graph.appManagementPolicy") or {}
-    rs = ((pol.get("applicationRestrictions") or {}).get(kind) or [])
+def _restriction_problems(pol, part, kind, restriction, max_days):
+    """CIS 5.1.5.3-5.1.5.6, per deel (applicationRestrictions en servicePrincipalRestrictions)."""
+    rs = ((pol.get(part) or {}).get(kind) or [])
     hit = next((r for r in rs if (r.get("restrictionType") or "").lower() == restriction.lower()), None)
-    enabled = pol.get("isEnabled") is True and hit is not None and (hit.get("state") or "enabled") == "enabled"
-    return pol.get("isEnabled"), hit, enabled
-
-
-def _app_check(raw, kind, restriction, label, max_days=None):
-    pol_on, hit, enabled = _app_restriction(raw, kind, restriction)
-    ev = {"policyEnabled": pol_on, "restriction": hit}
-    expected = f"Standaard app-beheerbeleid ingeschakeld met restrictie '{restriction}'" + (
-        f" van maximaal {max_days} dagen" if max_days else "")
-    if not enabled:
-        return failed(f"{label}: niet afgedwongen", expected=expected, actual=ev, evidence=ev)
+    if hit is None:
+        return hit, ["niet ingesteld"]
+    problems = []
+    if hit.get("state") != "enabled":
+        problems.append(f"state = {hit.get('state')}")
+    after = str(hit.get("restrictForAppsCreatedAfterDateTime") or "0001-01-01T00:00:00Z")
+    if not after.startswith("0001-01-01"):
+        try:
+            when = _dt.datetime.fromisoformat(after.replace("Z", "+00:00"))
+            if when > _dt.datetime.now(_dt.timezone.utc):
+                problems.append(f"geldt pas voor apps gemaakt na {after}")
+        except ValueError:
+            problems.append(f"onbekende datum {after}")
     if max_days:
         days = _iso_days(hit.get("maxLifetime"))
         if days is None or days > max_days:
-            return failed(f"{label}: maximale geldigheid is {hit.get('maxLifetime')}", expected=expected, actual=ev, evidence=ev)
+            problems.append(f"maxLifetime = {hit.get('maxLifetime')}")
+    return hit, problems
+
+
+def _app_check(raw, kind, restriction, label, max_days=None):
+    pol = raw.get("graph.appManagementPolicy") or {}
+    ev, problems = {"isEnabled": pol.get("isEnabled")}, []
+    if pol.get("isEnabled") is not True:
+        problems.append("standaard app-beheerbeleid staat uit")
+    for part, nl in (("applicationRestrictions", "applicaties"), ("servicePrincipalRestrictions", "service principals")):
+        hit, probs = _restriction_problems(pol, part, kind, restriction, max_days)
+        ev[part] = hit
+        problems += [f"{nl}: {p}" for p in probs]
+    expected = (f"defaultAppManagementPolicy ingeschakeld; '{restriction}' enabled voor applicaties én service principals"
+                + (f", maxLifetime maximaal P{max_days}D" if max_days else "")
+                + ", restrictForAppsCreatedAfterDateTime niet ingesteld of niet in de toekomst")
+    if problems:
+        return failed(f"{label}: " + "; ".join(problems), expected=expected, actual=ev, evidence=ev)
     return passed(f"{label}: afgedwongen", expected=expected, actual=ev, evidence=ev)
 
 
@@ -474,12 +528,25 @@ def _feature(m, name):
 def authenticator_mfa_fatigue(raw):
     m = _authenticator(raw)
     app, loc = _feature(m, "displayAppInformationRequiredState"), _feature(m, "displayLocationInformationRequiredState")
-    ev = {"authenticatorState": m.get("state"), "showAppName": app, "showLocation": loc}
-    expected = "Authenticator: app-naam en locatie tonen = enabled voor all_users"
-    ok = all(f["state"] == "enabled" and f["target"] in ("all_users", None) for f in (app, loc))
-    if ok:
-        return passed("Authenticator toont app-naam en locatie bij aanmeldverzoeken", expected=expected, actual=ev, evidence=ev)
-    return failed("Authenticator toont niet altijd app-naam en locatie", expected=expected, actual=ev, evidence=ev)
+    targets = [t.get("id") for t in m.get("includeTargets") or []]
+    excl = {"method": [t.get("id") for t in m.get("excludeTargets") or []],
+            "showAppName": ((m.get("featureSettings") or {}).get("displayAppInformationRequiredState") or {}).get("excludeTarget"),
+            "showLocation": ((m.get("featureSettings") or {}).get("displayLocationInformationRequiredState") or {}).get("excludeTarget")}
+    ev = {"state": m.get("state"), "includeTargets": targets, "showAppName": app, "showLocation": loc, "exclusions": excl}
+    expected = ("Authenticator: state = enabled voor all_users; app-naam en locatie tonen = enabled met includeTarget all_users; "
+                "uitsluitingen alleen geldige groepen (break-glass)")
+    problems = []
+    if m.get("state") != "enabled":
+        problems.append(f"Authenticator state = {m.get('state')}")
+    if "all_users" not in targets:
+        problems.append("niet voor alle gebruikers")
+    for n, f in (("app-naam", app), ("locatie", loc)):
+        if f["state"] != "enabled" or f["target"] != "all_users":
+            problems.append(f"{n} tonen = {f['state']} ({f['target']})")
+    if problems:
+        return failed("Authenticator niet volgens CIS ingesteld: " + "; ".join(problems), expected=expected, actual=ev, evidence=ev)
+    return passed("Authenticator toont app-naam en locatie voor alle gebruikers; beoordeel de uitsluitingen", expected=expected,
+                  actual=ev, evidence=ev)
 
 
 @check("5.2.3.10")
@@ -569,12 +636,14 @@ def invitations_allowed_domains_only(raw):
     dom = _b2b_domains_policy(definition)
     allowed = [d for d in (dom.get("AllowedDomains") or []) if d]
     ev = {"InvitationsAllowedAndBlockedDomainsPolicy": dom}
-    expected = "Uitnodigingen alleen naar opgegeven domeinen (AllowedDomains gevuld)"
-    if "AllowedDomains" in dom and allowed:
-        return passed(f"Gastuitnodigingen alleen naar {len(allowed)} toegestane domein(en)", expected=expected,
-                      actual=allowed, evidence=ev)
+    # CIS: eigenschap AllowedDomains aanwezig (mag leeg zijn) = compliant; BlockedDomains aanwezig = niet compliant
+    expected = "Eigenschap AllowedDomains aanwezig (leeg of alleen goedgekeurde domeinen); geen BlockedDomains"
     if "BlockedDomains" in dom:
         return failed("Uitnodigingen naar alle domeinen behalve een blokkeerlijst", expected=expected, actual=dom, evidence=ev)
+    if "AllowedDomains" in dom:
+        what = f"{len(allowed)} toegestane domein(en): controleer of die goedgekeurd zijn" if allowed else "geen enkel domein"
+        return passed(f"Gastuitnodigingen alleen naar opgegeven domeinen ({what})", expected=expected,
+                      actual=allowed, evidence=ev)
     return failed("Uitnodigingen naar elk domein toegestaan", expected=expected, actual=dom or None, evidence=ev)
 
 

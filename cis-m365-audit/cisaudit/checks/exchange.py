@@ -1,5 +1,12 @@
 from ..model import failed, passed
-from . import check, labelled, setting_check
+from . import check, setting_check
+
+
+def _as_list(v):
+    # PowerShell schrijft een array met één element als losse string
+    if v is None:
+        return []
+    return [v] if isinstance(v, str) else list(v)
 
 
 @check("6.1.1")
@@ -13,19 +20,25 @@ def audit_not_disabled(raw):
 
 @check("6.2.1")
 def mail_forwarding_blocked(raw):
+    # Stap 1: transportregels met RedirectMessageTo naar een extern domein. Stap 2: AutoForwardingMode = Off in elk
+    # uitgaand antispambeleid.
+    own = {(d.get("id") or "").lower() for d in raw.list("graph.domains") if d.get("isVerified")}
     pols = [{"Identity": p.get("Identity"), "AutoForwardingMode": p.get("AutoForwardingMode")}
             for p in raw.list("exo.hostedOutboundSpamFilterPolicies")]
     bad_pols = [p for p in pols if p["AutoForwardingMode"] != "Off"]
-    rules = [{"Name": r.get("Name"), "State": r.get("State"), "RedirectMessageTo": r.get("RedirectMessageTo")}
-             for r in raw.list("exo.transportRules")
-             if r.get("RedirectMessageTo") and (r.get("State") or "Enabled") == "Enabled"]
+    rules = []
+    for r in raw.list("exo.transportRules"):
+        targets = [str(x) for x in _as_list(r.get("RedirectMessageTo")) if x]
+        external = [t for t in targets if "@" in t and t.rsplit("@", 1)[1].lower() not in own]
+        if external:
+            rules.append({"Name": r.get("Name"), "State": r.get("State"), "externalRedirect": external})
     ev = {"outboundSpamPolicies": pols, "redirectTransportRules": rules}
-    expected = "AutoForwardingMode = Off in alle uitgaande spambeleidsregels en geen redirect-transportregels"
+    expected = "Geen transportregels die naar externe adressen omleiden en AutoForwardingMode = Off in alle uitgaande antispambeleidsregels"
     problems = []
     if bad_pols:
-        problems.append(f"automatisch doorsturen toegestaan in {len(bad_pols)} beleid(sregel)s")
+        problems.append(f"automatisch doorsturen niet uit in {len(bad_pols)} beleid(sregel)s")
     if rules:
-        problems.append(f"{len(rules)} transportregel(s) met redirect")
+        problems.append(f"{len(rules)} transportregel(s) leiden om naar een extern adres")
     if problems:
         return failed("; ".join(problems).capitalize(), expected=expected, actual={"policies": bad_pols, "rules": rules},
                       evidence=ev)
@@ -85,10 +98,11 @@ def audit_bypass(raw):
 
 @check("6.2.2")
 def transport_rule_domain_whitelist(raw):
-    rules = [{"Name": r.get("Name"), "SetSCL": r.get("SetSCL"), "SenderDomainIs": r.get("SenderDomainIs")}
+    # CIS: regels met SetSCL = -1 mogen geen domeinen in SenderDomainIs hebben (ongeacht de status van de regel)
+    rules = [{"Name": r.get("Name"), "State": r.get("State"), "SetSCL": r.get("SetSCL"), "SenderDomainIs": r.get("SenderDomainIs")}
              for r in raw.list("exo.transportRules")
-             if str(r.get("SetSCL")) == "-1" and r.get("SenderDomainIs") and (r.get("State") or "Enabled") == "Enabled"]
-    expected = "Geen ingeschakelde transportregels met SetSCL -1 op basis van afzenderdomein"
+             if str(r.get("SetSCL")) == "-1" and [x for x in _as_list(r.get("SenderDomainIs")) if x]]
+    expected = "Geen transportregels met SetSCL -1 en een SenderDomainIs-domein"
     if rules:
         return failed(f"{len(rules)} transportregel(s) zetten domeinen op een allowlist", expected=expected, actual=rules,
                       evidence={"rules": rules})
@@ -97,8 +111,16 @@ def transport_rule_domain_whitelist(raw):
 
 @check("6.2.3")
 def external_sender_tag(raw):
-    return setting_check(raw, "exo.externalInOutlook", {"Enabled": True},
-                         "Externe afzenders worden gemarkeerd", "Externe afzenders worden niet gemarkeerd")
+    rows = raw.list("exo.externalInOutlook")
+    data = [{"Identity": r.get("Identity"), "Enabled": r.get("Enabled"), "AllowList": [x for x in _as_list(r.get("AllowList")) if x]}
+            for r in rows]
+    expected = "Get-ExternalInOutlook: Enabled = True; AllowList alleen adressen die de organisatie heeft toegestaan"
+    off = [r for r in data if r["Enabled"] is not True]
+    if off or not data:
+        return failed("Externe afzenders worden niet gemarkeerd", expected=expected, actual=data, evidence={"settings": data})
+    allow = [x for r in data for x in r["AllowList"]]
+    note = f"; AllowList bevat {len(allow)} adres(sen): controleer of die toegestaan zijn" if allow else ""
+    return passed(f"Externe afzenders worden gemarkeerd{note}", expected=expected, actual=data, evidence={"settings": data})
 
 
 ADDIN_ROLES = {"My Custom Apps", "My Marketplace Apps", "My ReadWriteMailbox Apps"}
@@ -106,26 +128,34 @@ ADDIN_ROLES = {"My Custom Apps", "My Marketplace Apps", "My ReadWriteMailbox App
 
 @check("6.3.1")
 def outlook_addins(raw):
+    # CIS toetst alleen het standaard roltoewijzingsbeleid (IsDefault)
     rows = []
     for p in raw.list("exo.roleAssignmentPolicies"):
-        roles = {str(r) for r in (p.get("AssignedRoles") or [])}
+        roles = {str(r) for r in _as_list(p.get("AssignedRoles"))}
         rows.append({"Identity": p.get("Identity"), "IsDefault": p.get("IsDefault"), "addinRoles": sorted(roles & ADDIN_ROLES)})
-    bad = [r for r in rows if r["addinRoles"]]
-    expected = "Geen roltoewijzingsbeleid met My Custom Apps, My Marketplace Apps of My ReadWriteMailbox Apps"
-    if bad:
-        return failed(f"Gebruikers kunnen invoegtoepassingen installeren via {len(bad)} beleid(sregel)s", expected=expected,
-                      actual=bad, evidence={"policies": rows})
-    return passed("Gebruikers kunnen geen Outlook-invoegtoepassingen installeren", expected=expected, actual=rows,
-                  evidence={"policies": rows})
+    default = next((r for r in rows if r["IsDefault"]), None)
+    expected = "Standaard roltoewijzingsbeleid zonder My Custom Apps, My Marketplace Apps en My ReadWriteMailbox Apps"
+    if default is None:
+        return failed("Standaard roltoewijzingsbeleid niet gevonden", expected=expected, actual=rows, evidence={"policies": rows})
+    if default["addinRoles"]:
+        return failed(f"Standaardbeleid '{default['Identity']}' staat invoegtoepassingen toe ({', '.join(default['addinRoles'])})",
+                      expected=expected, actual=default, evidence={"policies": rows})
+    return passed("Gebruikers kunnen geen Outlook-invoegtoepassingen installeren (standaardbeleid)", expected=expected,
+                  actual=default, evidence={"policies": rows})
 
 
 @check("6.5.2")
 def mailtips(raw):
-    return setting_check(raw, "exo.organizationConfig",
-                         {"MailTipsAllTipsEnabled": True, "MailTipsExternalRecipientsTipsEnabled": True,
-                          "MailTipsGroupMetricsEnabled": True,
-                          "MailTipsLargeAudienceThreshold": labelled("<= 25", lambda v: v is not None and 0 < int(v) <= 25)},
-                         "MailTips staan aan", "MailTips niet volledig ingeschakeld")
+    # CIS: drie MailTips-instellingen aan; MailTipsLargeAudienceThreshold op een 'acceptabele waarde' (standaard 25),
+    # die waarde is aan de organisatie en wordt alleen gerapporteerd
+    res = setting_check(raw, "exo.organizationConfig",
+                        {"MailTipsAllTipsEnabled": True, "MailTipsExternalRecipientsTipsEnabled": True,
+                         "MailTipsGroupMetricsEnabled": True},
+                        "MailTips staan aan", "MailTips niet volledig ingeschakeld")
+    org = raw.get("exo.organizationConfig")
+    org = org[0] if isinstance(org, list) and org else org
+    res.evidence["MailTipsLargeAudienceThreshold"] = (org or {}).get("MailTipsLargeAudienceThreshold")
+    return res
 
 
 @check("6.5.4")
