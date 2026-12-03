@@ -12,11 +12,18 @@ def unified_audit_log(raw):
     return failed("Unified audit log staat uit", expected=expected, actual=val, evidence=ev)
 
 
+def _as_list(v):
+    # PowerShell schrijft een array met één element als losse string; list("abc") zou die in letters splitsen
+    if v is None:
+        return []
+    return [v] if isinstance(v, str) else list(v)
+
+
 def _dlp(raw):
     rows = []
     for p in raw.list("ipps.dlpPolicies"):
-        where = " ".join(str(x) for x in [p.get("Workload") or ""] + list(p.get("Locations") or []) +
-                         list(p.get("TeamsLocation") or []))
+        where = " ".join(str(x) for x in [p.get("Workload") or ""] + _as_list(p.get("Locations")) +
+                         _as_list(p.get("TeamsLocation")))
         rows.append({"Name": p.get("Name"), "Mode": p.get("Mode"), "Enabled": p.get("Enabled"), "where": where})
     return rows
 

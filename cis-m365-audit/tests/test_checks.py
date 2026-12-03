@@ -318,3 +318,11 @@ def test_admin_scope_ignores_reader_roles(tmp_path):
 
 def test_device_quota_20_passes(tmp_path):
     assert REGISTRY["5.1.4.2"](make_raw(tmp_path, graph__deviceRegistrationPolicy={"userDeviceQuota": 20})).status == "PASS"
+
+
+def test_dlp_copilot_location_as_string(tmp_path):
+    """Sher (2026-12-03): Locations als één JSON-string i.p.v. een lijst."""
+    pol = {"Name": "Default DLP policy - Protect sensitive M365 Copilot interactions", "Mode": "Enable", "Enabled": True,
+           "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications",
+           "Locations": '[{"Workload":"Applications","Location":"Copilot.M365"}]', "TeamsLocation": None}
+    assert REGISTRY["3.2.3"](make_raw(tmp_path, ipps__dlpPolicies=[pol])).status == "PASS"
