@@ -43,6 +43,14 @@
   "directoryRoles": [
     { "name": "Global Reader", "templateId": "f2ef992c-3afb-46b9-b7cf-a126ee74c451", "for": "Exchange Online, Teams en Security & Compliance PowerShell (alleen lezen)" }
   ],
+  "interactive": {
+    "_comment": "Interactieve modus (Start-CisAudit.ps1 -Interactive): geen app-registratie. De Graph-scopes zijn de gedelegeerde varianten van de applicatierechten hierboven, via Microsoft Graph Command Line Tools. Zie docs/interactief-inloggen.md.",
+    "graphClientAppId": "14d82eec-204b-4c2f-b7e8-296a70dab67e",
+    "accountRoles": [
+      { "name": "Global Reader", "templateId": "f2ef992c-3afb-46b9-b7cf-a126ee74c451", "for": "Alle gegevens behalve de SharePoint-beheercmdlets" },
+      { "name": "SharePoint Administrator", "templateId": "f28a1f50-f6e7-4571-818b-6a12f2af6b6c", "for": "Get-SPOTenant en Get-SPOSite (7.2.x, 7.3.x); optioneel, anders handmatig" }
+    ]
+  },
   "optional": {
     "fabric": {
       "for": "Fabric/Power BI-tenantinstellingen (9.1.x)",

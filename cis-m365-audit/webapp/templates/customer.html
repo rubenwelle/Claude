@@ -4,7 +4,7 @@
 {% block content %}
 {% set blocked = demo or not app_id %}
 {% if demo %}<p class="alert">Dit is een democlient met voorbeelddata. Bekijken, beoordelen en rapporten maken werkt; audits en pre-flight starten niet.</p>
-{% elif not app_id %}<p class="alert">De app-registratie is nog niet ingesteld (CIS_APP_ID). Audits en pre-flight starten kan pas daarna; zie docs/webapp-installatie.md.</p>{% endif %}
+{% elif not app_id %}<p class="alert">De app-registratie is nog niet ingesteld (CIS_APP_ID). Audits en pre-flight starten kan pas daarna; zie docs/webapp-installatie.md. Een run uploaden die je met een account van de klant hebt opgehaald kan wel (onder Audits).</p>{% endif %}
 <div class="head">
   <div><a class="muted" href="/">Klanten</a><h1>{{ c.name }}</h1><p class="muted">{{ c.tenant_domain }} · {{ c.tenant_id }} · {{ c.levels|join(', ') }} · {{ c.license_profile }}{% if c.fabric %} · Fabric{% endif %}</p></div>
   <a class="button" href="/customers/{{ c.id }}/edit">Bewerken</a>
@@ -49,6 +49,17 @@
   <div class="head"><h2>Audits</h2>
     <form method="post" action="/customers/{{ c.id }}/audits" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {% if running or blocked %}disabled{% endif %}>Audit starten</button></form>
   </div>
+  {% if not demo %}
+  <details class="upload"{% if not app_id %} open{% endif %}>
+    <summary>Zonder enterprise app: run uploaden die je met een account van de klant hebt opgehaald</summary>
+    <p>Draai op je eigen pc <code>./Start-CisAudit.ps1 -Interactive -TenantDomain {{ c.tenant_domain }} -Customer "{{ c.name }}"</code>. Je logt in het gewone Microsoft-inlogvenster in met een account van de klant (gebruikersnaam, wachtwoord en MFA; rol Global Reader). Upload daarna de <code>.zip</code> die naast de runmap staat. De checks, het bewijs en de screenshots worden hier opnieuw gemaakt. Zie docs/interactief-inloggen.md.</p>
+    <form method="post" action="/customers/{{ c.id }}/audits/upload" enctype="multipart/form-data" class="inline">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="file" name="file" accept=".zip" required>
+      <button>Run uploaden</button>
+    </form>
+  </details>
+  {% endif %}
   {% if not audits %}<p class="muted">Nog geen audits.</p>{% else %}
   <table class="list">
     <thead><tr><th>Datum</th><th>Status</th><th>Score</th><th>Voldoet</th><th>Voldoet niet</th><th>Handmatig</th><th>Fout</th><th>Beoordeeld</th><th>Gestart door</th></tr></thead>

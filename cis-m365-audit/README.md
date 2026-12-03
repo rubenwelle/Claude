@@ -116,6 +116,14 @@ Na de audit (aanbevolen, staat ook in de klanthandleiding):
 ./setup/Remove-CisAuditApp.ps1 -ConfigPath ./config/tenants/contoso-bv.json -RemoveLocalCertificate
 ```
 
+**Zonder enterprise app:** de auditor kan ook zelf inloggen met een account van de klant
+(gebruikersnaam, wachtwoord en MFA in het gewone Microsoft-inlogvenster, rol Global Reader).
+Dan is er geen app-registratie of certificaat nodig:
+`./Start-CisAudit.ps1 -Interactive -TenantDomain klant.onmicrosoft.com -Customer "Klant BV"`.
+De zip die daarbij ontstaat kun je in de webapp uploaden. Voorwaarden en beperkingen
+(eenmalige toestemming voor Microsoft Graph Command Line Tools, SharePoint alleen op Windows
+en met SharePoint Administrator, geen Fabric): [`docs/interactief-inloggen.md`](docs/interactief-inloggen.md).
+
 ### 2. Run starten
 
 ```powershell
@@ -246,6 +254,10 @@ python -m cisaudit report /tmp/demo              # CONCEPT-rapport
 - **Teams app-only:** controleer of de rol Global Reader voor de gebruikte
   Teams-cmdlets voldoende is; anders geeft de collector een duidelijke fout en
   worden die controls handmatig beoordeeld.
+- **Interactieve modus** (`-Interactive`) is net als de rest niet tegen een echte tenant
+  getest; alleen met nagebootste modules. Controleer bij de eerste run vooral het inloggen
+  bij Teams en SharePoint (`Connect-SPOService` in PowerShell 7) en of Global Reader genoeg is
+  voor Security & Compliance.
 - **Beheerrollen:** 1.1.1 / 1.1.3 kijken naar actieve toewijzingen (`directoryRoles`);
   PIM-toewijzingen worden apart beoordeeld in 5.3.1.
 - **AI-ondersteuning** bij de beoordeling (context en advies per bevinding) is

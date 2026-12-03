@@ -15,12 +15,27 @@
 
     Draai eerst setup/Test-CisAuditAccess.ps1 om te controleren of de app alle rechten heeft.
 
+    Interactieve modus (-Interactive, of "authMode": "interactive" in de tenantconfiguratie):
+    geen app-registratie of certificaat. De auditor logt per dienst in het gewone
+    Microsoft-inlogvenster in met een account van de klant (gebruikersnaam, wachtwoord, MFA).
+    Er worden Microsofts eigen PowerShell-apps gebruikt (Microsoft Graph Command Line Tools,
+    Exchange Online PowerShell, Teams PowerShell, SharePoint Online Management Shell).
+    SharePoint gaat in deze modus via Microsoft.Online.SharePoint.PowerShell (alleen Windows) in
+    plaats van PnP, omdat PnP voor interactief inloggen een eigen app-registratie nodig heeft.
+    Zie docs/interactief-inloggen.md.
+
 .EXAMPLE
     ./Invoke-CisCollection.ps1 -ConfigPath ../config/tenants/contoso-bv.json
+.EXAMPLE
+    ./Invoke-CisCollection.ps1 -Interactive -TenantDomain contoso.onmicrosoft.com -Customer "Contoso BV" -Account auditor@contoso.onmicrosoft.com
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Config')]
 param(
-    [Parameter(Mandatory)] [string] $ConfigPath,
+    [Parameter(ParameterSetName = 'Config', Mandatory)] [string] $ConfigPath,
+    [Parameter(ParameterSetName = 'Direct', Mandatory)] [string] $TenantDomain,
+    [Parameter(ParameterSetName = 'Direct')] [string] $Customer,
+    [switch] $Interactive,
+    [string] $Account,
     [string] $OutputRoot = (Join-Path $PSScriptRoot '..' 'runs'),
     [string] $CertificatePassword,
     [switch] $SkipTeams,
@@ -30,9 +45,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.2.0'
+$CollectorVersion = '0.3.0'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
-$cfg = Get-CisAuditConfig -Path $ConfigPath
+if ($PSCmdlet.ParameterSetName -eq 'Direct') {
+    $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
+} else {
+    $cfg = Get-CisAuditConfig -Path $ConfigPath -Interactive:$Interactive
+    if ($Account) { $cfg.account = $Account }
+}
+$isInteractive = $cfg.authMode -eq 'interactive'
 $started = (Get-Date).ToUniversalTime()
 $runName = '{0}_{1}' -f (($cfg.customer -replace '[^\w\-]', '-').ToLower()), $started.ToString('yyyyMMdd-HHmmss')
 $runDir = Join-Path $OutputRoot $runName
@@ -62,11 +83,15 @@ function Save-Dataset {
     $log.Add($entry)
 }
 
-if (-not $CertificatePassword -and $env:CIS_CERT_PASSWORD) { $CertificatePassword = $env:CIS_CERT_PASSWORD }
-if ($cfg.certificatePath -and -not $CertificatePassword) {
-    $CertificatePassword = Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText
+$cert = $null
+if (-not $isInteractive) {
+    if (-not $CertificatePassword -and $env:CIS_CERT_PASSWORD) { $CertificatePassword = $env:CIS_CERT_PASSWORD }
+    if ($cfg.certificatePath -and -not $CertificatePassword) {
+        $CertificatePassword = Read-Host -AsSecureString 'Wachtwoord van het PFX-bestand' | ConvertFrom-SecureString -AsPlainText
+    }
+    $cert = Get-CisAuditCertificate -Config $cfg -Password $CertificatePassword
 }
-$cert = Get-CisAuditCertificate -Config $cfg -Password $CertificatePassword
+$auditorAccount = $null
 
 # Graph-aanroep met paginering; retourneert altijd een array of één object
 function Invoke-Graph([string] $Uri, [switch] $Single) {
@@ -86,10 +111,38 @@ Write-Host "CIS-collectie voor $($cfg.customer) ($($cfg.tenantDomain)) -> $runDi
 # ================================================================== Microsoft Graph
 Write-Host 'Microsoft Graph'
 Import-Module Microsoft.Graph.Authentication
-Connect-MgGraph -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -NoWelcome
+if ($isInteractive) {
+    # Inlogvenster van Microsoft (gebruikersnaam, wachtwoord, MFA) via de app Microsoft Graph Command Line Tools.
+    # Rechten = deze scopes, maar nooit meer dan de rol van het account (Global Reader = alleen lezen).
+    $scopes = Get-CisGraphDelegatedScopes
+    $tenantArg = if ($cfg.tenantId) { $cfg.tenantId } else { $cfg.tenantDomain }
+    Write-Host '  Log in met het account van de klant (er opent een Microsoft-inlogvenster)' -ForegroundColor Cyan
+    Connect-MgGraph -TenantId $tenantArg -Scopes $scopes -ContextScope Process -NoWelcome
+    $ctx = Get-MgContext
+    $auditorAccount = $ctx.Account
+    if ($cfg.tenantId -and "$($ctx.TenantId)" -ne "$($cfg.tenantId)") {
+        throw "Ingelogd in tenant $($ctx.TenantId), maar de configuratie verwacht $($cfg.tenantId). Log in met een account van de klant."
+    }
+    $cfg.tenantId = $ctx.TenantId
+    if (-not $cfg.account) { $cfg.account = $auditorAccount }
+    $missingScopes = @($scopes | Where-Object { $_ -notin $ctx.Scopes })
+    if ($missingScopes) {
+        Write-Host ("  [let op] geen toestemming voor: {0}. Laat een beheerder van de klant eenmalig toestemming geven, zie setup/Get-CisGraphConsentLink.ps1" -f ($missingScopes -join ', ')) -ForegroundColor Yellow
+    }
+    $log.Add([ordered]@{ dataset = 'auth.interactive'; source = 'Connect-MgGraph (gedelegeerd)'; success = $true
+        account = $auditorAccount; tenantId = $ctx.TenantId; grantedScopes = @($ctx.Scopes); missingScopes = $missingScopes })
+} else {
+    Connect-MgGraph -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -NoWelcome
+}
 
 Save-Dataset 'graph.organization' 'GET /v1.0/organization' { Invoke-Graph '/v1.0/organization' }
 Save-Dataset 'graph.domains' 'GET /v1.0/domains' { Invoke-Graph '/v1.0/domains' }
+if ($isInteractive -and $cfg.tenantDomain -notlike '*.onmicrosoft.com') {
+    # Bij een eigen domein: SharePoint-beheer-URL afleiden van het *.onmicrosoft.com-domein
+    $initial = (Get-Content (Join-Path $rawDir 'graph.domains.json') -Raw | ConvertFrom-Json).data |
+        Where-Object { $_.isInitial } | Select-Object -First 1
+    if ($initial) { $cfg.spoAdminUrl = "https://$(($initial.id -split '\.')[0])-admin.sharepoint.com" }
+}
 Save-Dataset 'graph.users' 'GET /v1.0/users?$select=id,userPrincipalName,accountEnabled,onPremisesSyncEnabled,userType' {
     Invoke-Graph '/v1.0/users?$select=id,userPrincipalName,accountEnabled,onPremisesSyncEnabled,userType&$top=999'
 }
@@ -212,7 +265,11 @@ if (-not $SkipExchange) {
     Write-Host 'Exchange Online'
     try {
         Import-Module ExchangeOnlineManagement
-        Connect-ExchangeOnline -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
+        if ($isInteractive) {
+            Connect-ExchangeOnline -UserPrincipalName $cfg.account -ShowBanner:$false
+        } else {
+            Connect-ExchangeOnline -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
+        }
 
         Save-Dataset 'exo.organizationConfig' 'Get-OrganizationConfig' {
             Get-OrganizationConfig | Select-Object Name, AuditDisabled, CustomerLockBoxEnabled, OAuth2ClientProfileEnabled,
@@ -326,7 +383,11 @@ if (-not $SkipCompliance) {
     Write-Host 'Security & Compliance (Purview)'
     try {
         Import-Module ExchangeOnlineManagement
-        Connect-IPPSSession -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
+        if ($isInteractive) {
+            Connect-IPPSSession -UserPrincipalName $cfg.account -ShowBanner:$false
+        } else {
+            Connect-IPPSSession -AppId $cfg.appId -Organization $cfg.tenantDomain -Certificate $cert -ShowBanner:$false
+        }
         Save-Dataset 'ipps.dlpPolicies' 'Get-DlpCompliancePolicy' {
             , @(Get-DlpCompliancePolicy | Select-Object Name, Mode, Enabled, Workload,
                 @{ n = 'Locations'; e = { @($_.Locations | ForEach-Object { "$_" }) } },
@@ -351,7 +412,11 @@ if (-not $SkipTeams) {
     Write-Host 'Microsoft Teams'
     try {
         Import-Module MicrosoftTeams
-        Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
+        if ($isInteractive) {
+            Connect-MicrosoftTeams -TenantId $cfg.tenantId -AccountId $cfg.account | Out-Null
+        } else {
+            Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
+        }
 
         Save-Dataset 'teams.federationConfiguration' 'Get-CsTenantFederationConfiguration' {
             $f = Get-CsTenantFederationConfiguration
@@ -392,9 +457,36 @@ if (-not $SkipTeams) {
     }
 }
 
-# ================================================================== SharePoint Online (PnP, app-only)
-# Vereist Sites.FullControl.All (er is geen alleen-lezen-variant). Er worden uitsluitend Get-cmdlets uitgevoerd.
-if (-not $SkipSharePoint) {
+# ================================================================== SharePoint Online
+# App-only via PnP: vereist Sites.FullControl.All (er is geen alleen-lezen-variant). Er worden uitsluitend Get-cmdlets uitgevoerd.
+# Interactief via de SharePoint Online Management Shell (Microsofts eigen app, alleen Windows); het account moet
+# SharePoint Administrator zijn, Global Reader is voor deze cmdlets niet genoeg.
+$spoTenantProps = @('SharingCapability', 'OneDriveSharingCapability', 'DefaultSharingLinkType', 'DefaultLinkPermission',
+    'EnableAzureADB2BIntegration', 'ExternalUserExpirationRequired', 'ExternalUserExpireInDays', 'EmailAttestationRequired',
+    'EmailAttestationReAuthDays', 'DisallowInfectedFileDownload', 'PreventExternalUsersFromResharing',
+    @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
+    @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } })
+if (-not $SkipSharePoint -and $isInteractive) {
+    Write-Host 'SharePoint Online (interactief)'
+    try {
+        if (-not $IsWindows) {
+            throw 'SharePoint in de interactieve modus werkt alleen op Windows (module Microsoft.Online.SharePoint.PowerShell). De SharePoint-controls worden handmatig.'
+        }
+        try { Import-Module Microsoft.Online.SharePoint.PowerShell -DisableNameChecking -ErrorAction Stop }
+        catch { Import-Module Microsoft.Online.SharePoint.PowerShell -DisableNameChecking -UseWindowsPowerShell -ErrorAction Stop }
+        Connect-SPOService -Url $cfg.spoAdminUrl
+        Save-Dataset 'spo.tenant' 'Get-SPOTenant' { Get-SPOTenant | Select-Object $spoTenantProps }
+        Save-Dataset 'spo.sites' 'Get-SPOSite -IncludePersonalSite $true -Limit All' {
+            , @(Get-SPOSite -IncludePersonalSite $true -Limit All | Select-Object Url, Template, DenyAddAndCustomizePages)
+        }
+    } catch {
+        $log.Add([ordered]@{ dataset = 'spo.*'; source = 'Connect-SPOService'; success = $false; error = $_.Exception.Message })
+        Write-Host "  [fout] verbinden met SharePoint Online: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  (SharePoint-beheer-URL: $($cfg.spoAdminUrl))"
+    } finally {
+        if (Get-Command Disconnect-SPOService -ErrorAction SilentlyContinue) { Disconnect-SPOService -ErrorAction SilentlyContinue }
+    }
+} elseif (-not $SkipSharePoint) {
     Write-Host 'SharePoint Online'
     try {
         Import-Module PnP.PowerShell
@@ -404,26 +496,24 @@ if (-not $SkipSharePoint) {
         } else {
             Connect-PnPOnline -Url $cfg.spoAdminUrl -ClientId $cfg.appId -Tenant $cfg.tenantDomain -Thumbprint $cfg.certificateThumbprint
         }
-        Save-Dataset 'spo.tenant' 'Get-PnPTenant' {
-            Get-PnPTenant | Select-Object SharingCapability, OneDriveSharingCapability, DefaultSharingLinkType, DefaultLinkPermission,
-                EnableAzureADB2BIntegration, ExternalUserExpirationRequired, ExternalUserExpireInDays, EmailAttestationRequired,
-                EmailAttestationReAuthDays, DisallowInfectedFileDownload, PreventExternalUsersFromResharing,
-                @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
-                @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } }
-        }
+        Save-Dataset 'spo.tenant' 'Get-PnPTenant' { Get-PnPTenant | Select-Object $spoTenantProps }
         Save-Dataset 'spo.sites' 'Get-PnPTenantSite -IncludeOneDriveSites' {
             , @(Get-PnPTenantSite -IncludeOneDriveSites | Select-Object Url, Template, DenyAddAndCustomizePages)
         }
     } catch {
         $log.Add([ordered]@{ dataset = 'spo.*'; source = 'Connect-PnPOnline'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met SharePoint Online: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  (SharePoint-beheer-URL: $($cfg.spoAdminUrl))"
     } finally {
-        Disconnect-PnPOnline -ErrorAction SilentlyContinue
+        if (Get-Command Disconnect-PnPOnline -ErrorAction SilentlyContinue) { Disconnect-PnPOnline -ErrorAction SilentlyContinue }
     }
 }
 
 # ================================================================== Fabric / Power BI (optioneel per klant)
-if ($cfg.fabric) {
+if ($cfg.fabric -and $isInteractive) {
+    $log.Add([ordered]@{ dataset = 'fabric.tenantSettings'; source = 'Fabric admin-API'; success = $false
+        error = 'Fabric wordt in de interactieve modus niet opgehaald (vereist een Fabric-beheerder); beoordeel 9.1.x handmatig' })
+} elseif ($cfg.fabric) {
     Write-Host 'Fabric / Power BI'
     Save-Dataset 'fabric.tenantSettings' 'GET https://api.fabric.microsoft.com/v1/admin/tenantsettings' {
         $token = Get-CisAppToken -TenantId $cfg.tenantId -ClientId $cfg.appId -Certificate $cert -Scope 'https://api.fabric.microsoft.com/.default'
@@ -444,7 +534,9 @@ $run = [ordered]@{
     startedAt        = $started.ToString('yyyy-MM-ddTHH:mm:ssZ')
     finishedAt       = Get-IsoNow
     operator         = "$([Environment]::UserName)@$([Environment]::MachineName)"
-    appId            = $cfg.appId
+    authMode         = $cfg.authMode
+    account          = $(if ($isInteractive) { $cfg.account } else { $null })
+    appId            = $(if ($isInteractive) { $null } else { $cfg.appId })
     collectorVersion = $CollectorVersion
 }
 $run | ConvertTo-Json | Set-Content (Join-Path $runDir 'run.json') -Encoding utf8
