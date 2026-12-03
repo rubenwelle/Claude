@@ -27,8 +27,7 @@ versies van de Microsoft-aanmeldbibliotheek (MSAL) meebrengen die niet samen in 
 Exchange en Security & Compliance loggen in via een browservenster in plaats van de Windows-
 aanmeldbroker (WAM), die in sommige terminals vastloopt. Daarvoor is ExchangeOnlineManagement met de parameter
 `-DisableWAM` nodig; de collector waarschuwt als je versie die niet kent (`Update-Module ExchangeOnlineManagement`).
-Teams heeft geen manier om WAM uit te zetten. Geeft Teams een "WAM Error", start de run dan vanuit een
-gewoon PowerShell 7-venster (niet vanuit de terminal in VS Code of een andere ingebouwde terminal).
+Teams (MicrosoftTeams 7.9 en nieuwer) krijgt ook `-DisableWAM` en logt dus via de browser in.
 
 Je krijgt een paar keer een inlogvenster (per dienst één). MFA hoef je meestal maar één keer te
 doen, omdat de browser of Windows de aanmelding onthoudt. Er wordt geen wachtwoord opgeslagen;

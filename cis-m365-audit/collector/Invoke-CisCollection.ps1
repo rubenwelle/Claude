@@ -549,8 +549,15 @@ if ($OnlySection -eq 'Teams') {
     try {
         Import-Module MicrosoftTeams
         if ($isInteractive) {
-            Write-Host '  Inloggen bij Teams: er opent een aanmeldvenster.' -ForegroundColor Cyan
-            Connect-MicrosoftTeams -TenantId $cfg.tenantId -AccountId $cfg.account | Out-Null
+            # Vanaf MicrosoftTeams 7.9 is WAM standaard; met -DisableWAM wordt het een gewoon browservenster
+            $teamsArgs = @{ TenantId = $cfg.tenantId; AccountId = $cfg.account }
+            if ((Get-Command Connect-MicrosoftTeams).Parameters.ContainsKey('DisableWAM')) {
+                $teamsArgs.DisableWAM = $true
+                Write-Host '  Inloggen bij Teams: er opent een browservenster of -tabblad.' -ForegroundColor Cyan
+            } else {
+                Write-Host '  Inloggen bij Teams: er opent een aanmeldvenster.' -ForegroundColor Cyan
+            }
+            Connect-MicrosoftTeams @teamsArgs | Out-Null
         } else {
             Connect-MicrosoftTeams -TenantId $cfg.tenantId -ApplicationId $cfg.appId -Certificate $cert | Out-Null
         }
