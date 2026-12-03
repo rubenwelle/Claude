@@ -66,13 +66,15 @@ def test_expected_statuses(run):
     assert s["5.2.3.5"] == "FAIL"    # sms aan
     assert s["6.2.2"] == "FAIL" and s["6.2.3"] == "FAIL" and s["6.3.1"] == "FAIL"
     assert s["6.5.2"] == "PASS" and s["6.5.4"] == "PASS" and s["6.5.5"] == "FAIL"
-    assert s["8.1.1"] == "FAIL" and s["8.5.2"] == "PASS" and s["8.5.5"] == "FAIL"
+    assert s["8.1.1"] == "MANUAL"    # Google Drive aan: auditor beoordeelt of die dienst goedgekeurd is
+    assert s["8.5.2"] == "PASS" and s["8.5.5"] == "FAIL"
     assert s["8.2.2"] == "ERROR"     # federatieconfiguratie niet opgehaald
     # automatisering handmatige controls
     assert s["4.1"] == "FAIL" and s["4.2"] == "FAIL"
     assert s["5.3.1"] == "PASS" and s["5.3.4"] == "PASS" and s["5.3.5"] == "FAIL"
     assert s["5.1.8.1"] == "NOT_APPLICABLE"   # geen hybride identiteit
-    assert s["7.2.4"] == "FAIL" and s["7.2.9"] == "PASS" and s["7.3.4"] == "FAIL"
+    assert s["7.2.4"] == "FAIL" and s["7.2.9"] == "PASS"
+    assert "7.3.3" not in s and "7.3.4" not in s     # niet in CIS v7.0.0
     assert s["9.1.4"] == "MANUAL"    # Fabric niet ingeschakeld voor deze klant: handmatig
 
 

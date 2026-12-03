@@ -1,4 +1,5 @@
-from ..model import failed, passed
+from ..model import MANUAL, CheckResult, failed, passed
+from ..rawdata import MissingDataset
 from . import check, labelled, setting_check
 
 
@@ -9,18 +10,35 @@ def _global(raw, name):
     return {}
 
 
+def _ext_policy(raw):
+    try:
+        p = raw.get("teams.externalAccessPolicy")
+    except MissingDataset:
+        return None
+    return p[0] if isinstance(p, list) and p else (p or {})
+
+
 @check("8.2.1")
 def teams_external_domains(raw):
+    # CIS: Global external access policy EnableFederationAccess = False, OF organisatie-instelling:
+    # AllowFederatedUsers = False, of True met lege AllowedDomains (alles blokkeren), of True met alleen toegestane domeinen
+    pol = _ext_policy(raw)
     f = raw.get("teams.federationConfiguration")
-    allow = f.get("AllowFederatedUsers")
-    allow_all = f.get("AllowAllKnownDomains")
+    allow, allow_all = f.get("AllowFederatedUsers"), f.get("AllowAllKnownDomains")
     domains = f.get("AllowedDomainsList") or []
-    ev = {"AllowFederatedUsers": allow, "AllowAllKnownDomains": allow_all, "AllowedDomainsList": domains}
-    expected = "Externe toegang uit, of alleen voor een expliciete lijst met domeinen"
+    ev = {"EnableFederationAccess": (pol or {}).get("EnableFederationAccess", "niet opgehaald"), "AllowFederatedUsers": allow,
+          "AllowAllKnownDomains": allow_all, "AllowedDomainsList": domains}
+    expected = ("Global external access policy: EnableFederationAccess = False, of AllowFederatedUsers = False, of alleen "
+                "specifieke (toegestane) domeinen, of alle externe domeinen geblokkeerd")
+    if pol and pol.get("EnableFederationAccess") is False:
+        return passed("Externe toegang staat uit in het Global-beleid", expected=expected, actual=ev, evidence=ev)
     if allow is False:
         return passed("Externe toegang (federatie) staat uit", expected=expected, actual=ev, evidence=ev)
     if not allow_all and domains:
-        return passed(f"Externe toegang beperkt tot {len(domains)} domein(en)", expected=expected, actual=ev, evidence=ev)
+        return passed(f"Externe toegang beperkt tot {len(domains)} domein(en); controleer of die toegestaan zijn",
+                      expected=expected, actual=ev, evidence=ev)
+    if not allow_all and "AllowedDomainsRaw" in f:
+        return passed("Alle externe domeinen zijn geblokkeerd (AllowedDomains leeg)", expected=expected, actual=ev, evidence=ev)
     return failed("Externe toegang staat open voor alle domeinen", expected=expected, actual=ev, evidence=ev)
 
 
@@ -52,10 +70,18 @@ def _meeting(raw, field, want, ok, bad):
 
 @check("8.1.1")
 def teams_cloud_storage(raw):
-    return setting_check(raw, "teams.clientConfiguration",
-                         {k: False for k in ("AllowDropBox", "AllowBox", "AllowGoogleDrive", "AllowShareFile", "AllowEgnyte")},
-                         "Externe cloudopslag in Teams is uitgeschakeld",
-                         "Externe cloudopslag toegestaan; controleer of dit goedgekeurde diensten zijn")
+    # CIS: alleen geautoriseerde diensten True. Alles uit = compliant; staat er iets aan, dan moet de auditor
+    # beoordelen of die dienst geautoriseerd is.
+    c = raw.get("teams.clientConfiguration")
+    c = c[0] if isinstance(c, list) and c else c
+    keys = ("AllowDropBox", "AllowBox", "AllowGoogleDrive", "AllowShareFile", "AllowEgnyte")
+    ev = {k: c.get(k) for k in keys}
+    expected = "Alleen geautoriseerde cloudopslagdiensten op True, de rest False"
+    on = [k for k in keys if c.get(k) is not False]
+    if not on:
+        return passed("Externe cloudopslag in Teams is uitgeschakeld", expected=expected, actual=ev, evidence=ev)
+    return CheckResult(MANUAL, f"Aan: {', '.join(on)}. Beoordeel of deze diensten door de organisatie zijn goedgekeurd",
+                       expected=expected, actual=ev, evidence=ev)
 
 
 @check("8.1.2")
@@ -66,16 +92,24 @@ def teams_email_into_channel(raw):
 
 @check("8.2.2")
 def teams_unmanaged_users(raw):
-    return setting_check(raw, "teams.federationConfiguration", {"AllowTeamsConsumer": False},
-                         "Communicatie met onbeheerde Teams-gebruikers staat uit", "Communicatie met onbeheerde Teams-gebruikers staat aan")
+    pol = _ext_policy(raw)
+    f = raw.get("teams.federationConfiguration")
+    ev = {"EnableTeamsConsumerAccess": (pol or {}).get("EnableTeamsConsumerAccess", "niet opgehaald"),
+          "AllowTeamsConsumer": f.get("AllowTeamsConsumer")}
+    expected = "Global external access policy: EnableTeamsConsumerAccess = False, of AllowTeamsConsumer = False"
+    if (pol and pol.get("EnableTeamsConsumerAccess") is False) or f.get("AllowTeamsConsumer") is False:
+        return passed("Communicatie met onbeheerde Teams-gebruikers staat uit", expected=expected, actual=ev, evidence=ev)
+    return failed("Communicatie met onbeheerde Teams-gebruikers staat aan", expected=expected, actual=ev, evidence=ev)
 
 
 @check("8.2.3")
 def teams_unmanaged_inbound(raw):
+    pol = _ext_policy(raw)
     f = raw.get("teams.federationConfiguration")
-    ev = {"AllowTeamsConsumer": f.get("AllowTeamsConsumer"), "AllowTeamsConsumerInbound": f.get("AllowTeamsConsumerInbound")}
-    expected = "AllowTeamsConsumerInbound = False (of AllowTeamsConsumer = False)"
-    if f.get("AllowTeamsConsumer") is False or f.get("AllowTeamsConsumerInbound") is False:
+    ev = {"EnableTeamsConsumerInbound": (pol or {}).get("EnableTeamsConsumerInbound", "niet opgehaald"),
+          "AllowTeamsConsumerInbound": f.get("AllowTeamsConsumerInbound")}
+    expected = "Global external access policy: EnableTeamsConsumerInbound = False, of AllowTeamsConsumerInbound = False"
+    if (pol and pol.get("EnableTeamsConsumerInbound") is False) or f.get("AllowTeamsConsumerInbound") is False:
         return passed("Onbeheerde Teams-gebruikers kunnen geen gesprek starten", expected=expected, actual=ev, evidence=ev)
     return failed("Onbeheerde Teams-gebruikers kunnen een gesprek starten", expected=expected, actual=ev, evidence=ev)
 
@@ -100,7 +134,8 @@ def teams_pstn_lobby(raw):
 @check("8.5.5")
 def teams_anonymous_chat(raw):
     return _meeting(raw, "MeetingChatEnabledType",
-                    labelled("EnabledExceptAnonymous of Disabled", lambda v: v not in (None, "Enabled")),
+                    labelled("EnabledExceptAnonymous, EnabledInMeetingOnlyForAllExceptAnonymous of Disabled",
+                             lambda v: v in ("EnabledExceptAnonymous", "EnabledInMeetingOnlyForAllExceptAnonymous", "Disabled")),
                     "Anonieme gebruikers kunnen niet chatten", "Anonieme gebruikers kunnen chatten")
 
 
@@ -127,33 +162,27 @@ def teams_recording(raw):
     return _meeting(raw, "AllowCloudRecording", False, "Opnemen staat standaard uit", "Opnemen staat standaard aan")
 
 
-@check("8.4.1")
-def teams_app_permissions(raw):
-    p = _global(raw, "teams.appPermissionPolicies")
-    third = p.get("GlobalCatalogAppsType")
-    custom = p.get("PrivateCatalogAppsType")
-    allow_all = lambda t, n: t == "BlockedAppList" and not n  # noqa: E731  (blocklist zonder items = alles toegestaan)
-    ev = {"policy": p.get("Identity"), "GlobalCatalogAppsType": third, "GlobalCatalogAppsCount": p.get("GlobalCatalogAppsCount"),
-          "PrivateCatalogAppsType": custom, "PrivateCatalogAppsCount": p.get("PrivateCatalogAppsCount")}
-    expected = "Apps van derden en aangepaste apps niet allemaal toegestaan (alleen goedgekeurde apps)"
-    if not p:
-        return failed("Global-beleid voor Teams-apps niet gevonden", expected=expected, actual=None, evidence=ev)
-    open_ = [n for n, t, c in (("apps van derden", third, p.get("GlobalCatalogAppsCount")),
-                                ("aangepaste apps", custom, p.get("PrivateCatalogAppsCount"))) if allow_all(t, c)]
-    if open_:
-        return failed(f"Alle {' en '.join(open_)} zijn toegestaan", expected=expected, actual=ev, evidence=ev)
-    return passed("Alleen goedgekeurde apps van derden en aangepaste apps zijn toegestaan", expected=expected, actual=ev, evidence=ev)
-
-
 @check("8.6.1")
 def teams_security_reporting(raw):
     p = _global(raw, "teams.messagingPolicies")
     sub = raw.get("exo.reportSubmissionPolicy")
     sub = sub[0] if isinstance(sub, list) and sub else (sub or {})
+    want_true = ("ReportJunkToCustomizedAddress", "ReportNotJunkToCustomizedAddress", "ReportPhishToCustomizedAddress",
+                 "ReportChatMessageToCustomizedAddressEnabled")
+    lists = ("ReportJunkAddresses", "ReportNotJunkAddresses", "ReportPhishAddresses")
     ev = {"AllowSecurityEndUserReporting": p.get("AllowSecurityEndUserReporting"),
-          "ReportChatMessageEnabled": sub.get("ReportChatMessageEnabled"),
-          "ReportChatMessageToCustomizedAddressEnabled": sub.get("ReportChatMessageToCustomizedAddressEnabled")}
-    expected = "AllowSecurityEndUserReporting = True en meldingen van Teams-berichten ingeschakeld in Defender"
-    if p.get("AllowSecurityEndUserReporting") and (sub.get("ReportChatMessageEnabled") or sub.get("ReportChatMessageToCustomizedAddressEnabled")):
-        return passed("Gebruikers kunnen verdachte Teams-berichten melden", expected=expected, actual=ev, evidence=ev)
-    return failed("Melden van verdachte Teams-berichten is niet volledig ingericht", expected=expected, actual=ev, evidence=ev)
+          **{k: sub.get(k, "niet opgehaald") for k in want_true + ("ReportChatMessageEnabled",) + lists}}
+    problems = []
+    if p.get("AllowSecurityEndUserReporting") is not True:
+        problems.append("AllowSecurityEndUserReporting niet True")
+    problems += [f"{k} niet True" for k in want_true if sub.get(k) is not True]
+    problems += [f"{k} leeg" for k in lists if not [x for x in (sub.get(k) or []) if x]]
+    if sub.get("ReportChatMessageEnabled") is not False:
+        problems.append("ReportChatMessageEnabled niet False")
+    expected = ("AllowSecurityEndUserReporting = True; Report(Junk|NotJunk|Phish)ToCustomizedAddress = True met een "
+                "adres; ReportChatMessageEnabled = False; ReportChatMessageToCustomizedAddressEnabled = True")
+    if problems:
+        return failed("Melden van beveiligingsproblemen niet volgens CIS: " + "; ".join(problems), expected=expected,
+                      actual=ev, evidence=ev)
+    return passed("Gebruikers kunnen beveiligingsproblemen melden naar de eigen meldingsmailbox", expected=expected,
+                  actual=ev, evidence=ev)

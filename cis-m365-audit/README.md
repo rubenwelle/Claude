@@ -98,7 +98,7 @@ Rechten van de app (volledige lijst met toelichting in `setup/permissions.json`)
   alleen-lezen is: Microsoft heeft geen alleen-lezen-variant waarmee een app de
   SharePoint-tenantinstellingen kan lezen. De collector voert alleen Get-cmdlets uit.
   Wil de klant dit recht niet geven, draai dan met `-SkipSharePoint` en beoordeel
-  7.2.2, 7.2.4, 7.2.7-7.2.11, 7.3.1, 7.3.3 en 7.3.4 handmatig.
+  7.2.2, 7.2.4, 7.2.7-7.2.11 en 7.3.1 handmatig.
 - **Entra-rol:** Global Reader (Exchange, Teams, Security & Compliance).
 - **Fabric (optioneel per klant):** geen API-rechten, maar de app in een
   beveiligingsgroep die in het Fabric admin portal toegang krijgt tot de
@@ -234,7 +234,7 @@ python -m cisaudit report /tmp/demo              # CONCEPT-rapport
 
 ## Stand van zaken en bekende beperkingen
 
-- **Dekking:** alle 161 L1- en L2-controls van CIS M365 Foundations v7.0.0 in 9 secties
+- **Dekking:** alle 160 L1- en L2-controls van CIS M365 Foundations v7.0.0 in 9 secties
   (admin center, Defender, Purview, Intune, Entra ID, Exchange, SharePoint/OneDrive, Teams,
   Fabric/Power BI). 143 worden automatisch getoetst; 18 blijven handmatig omdat er geen API
   voor is (1.1.2, 1.3.7, 1.3.8, 2.2.1, 2.4.1, 2.4.3, 2.4.5, 5.1.2.4-6, 5.1.3.2-3, 5.1.6.1,

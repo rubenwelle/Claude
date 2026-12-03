@@ -24,9 +24,14 @@ def ca(**kw):
     return p
 
 
-def test_mfa_or_with_compliant_device_is_not_mfa(tmp_path):
+def test_mfa_cis_criterion_is_contains_mfa(tmp_path):
+    # CIS v7 5.2.2.2: 'BuiltInControls contains mfa' (operator wordt niet getoetst)
     raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
         ca(grantControls={"operator": "OR", "builtInControls": ["mfa", "compliantDevice"]})])
+    assert REGISTRY["5.2.2.2"](raw).status == "PASS"
+    (tmp_path / "b").mkdir()
+    raw = make_raw(tmp_path / "b", graph__conditionalAccessPolicies=[
+        ca(grantControls={"operator": "OR", "builtInControls": ["compliantDevice"]})])
     assert REGISTRY["5.2.2.2"](raw).status == "FAIL"
 
 
@@ -34,7 +39,8 @@ def test_mfa_auth_strength_counts(tmp_path):
     raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
         ca(grantControls={"operator": "OR", "builtInControls": [], "authenticationStrength": {"id": "x"}})])
     assert REGISTRY["5.2.2.2"](raw).status == "PASS"
-    assert REGISTRY["5.2.2.1"](raw).status == "PASS"  # alle gebruikers dekt ook alle beheerrollen
+    # CIS v7 5.2.2.1 vraagt includeRoles met de beheerrollen; 'alle gebruikers' telt daar niet voor
+    assert REGISTRY["5.2.2.1"](raw).status == "FAIL"
 
 
 def test_single_object_from_powershell_is_list(tmp_path):
@@ -59,23 +65,57 @@ def test_global_admin_count(tmp_path, n, status):
 def test_dmarc_quarantine_passes(tmp_path):
     raw = make_raw(tmp_path,
                    graph__domains=[{"id": "x.nl", "isVerified": True, "supportedServices": ["Email"]}],
-                   dns__records={"x.nl": {"dmarc": ["v=DMARC1; p=quarantine; rua=mailto:a@x.nl"]}})
+                   dns__records={"x.nl": {"dmarc": "v=DMARC1; p=quarantine; rua=mailto:a@x.nl; ruf=mailto:f@x.nl"}})
     assert REGISTRY["2.1.10"](raw).status == "PASS"
+
+
+@pytest.mark.parametrize("record,spf,status", [
+    ("v=DMARC1; p=reject; rua=mailto:a@x.nl", "v=spf1 include:spf.protection.outlook.com -all", "FAIL"),  # geen ruf
+    ("v=DMARC1; p=reject; pct=50; rua=mailto:a@x.nl; ruf=mailto:a@x.nl", "v=spf1 -all", "PASS"),  # geparkeerd: alleen p=reject
+    ("v=DMARC1; p=quarantine; pct=50; rua=mailto:a@x.nl; ruf=mailto:a@x.nl", "v=spf1 mx -all", "FAIL"),
+    ("v=DMARC1; p=none; rua=mailto:a@x.nl; ruf=mailto:a@x.nl", "v=spf1 mx -all", "FAIL"),
+])
+def test_dmarc_cis_tags(tmp_path, record, spf, status):
+    raw = make_raw(tmp_path, graph__domains=[{"id": "x.nl", "isVerified": True, "supportedServices": ["Email"]}],
+                   dns__records={"x.nl": {"txt": [spf], "dmarc": [record]}})
+    assert REGISTRY["2.1.10"](raw).status == status
+
+
+def test_dmarc_includes_moera_domain(tmp_path):
+    doms = [{"id": "x.nl", "isVerified": True, "supportedServices": ["Email"]},
+            {"id": "x.onmicrosoft.com", "isVerified": True, "isInitial": True, "supportedServices": ["Email"]}]
+    ok = "v=DMARC1; p=reject; rua=mailto:a@x.nl; ruf=mailto:a@x.nl"
+    raw = make_raw(tmp_path, graph__domains=doms, dns__records={"x.nl": {"dmarc": ok}, "x.onmicrosoft.com": {"dmarc": []}})
+    res = REGISTRY["2.1.10"](raw)
+    assert res.status == "FAIL" and "x.onmicrosoft.com" in res.summary
+    (tmp_path / "b").mkdir()
+    raw = make_raw(tmp_path / "b", graph__domains=doms, dns__records={"x.nl": {"dmarc": ok}})
+    assert REGISTRY["2.1.10"](raw).status == "MANUAL"  # oudere run: MOERA-domein niet opgehaald
+
+
+@pytest.mark.parametrize("txt,extra,status", [
+    (["v=spf1 mx include:spf.protection.outlook.com -all"], {}, "PASS"),
+    (["v=spf1 include:mail.other.com ~all"], {}, "PASS"),  # CIS toetst de include-domeinen niet
+    (["v=spf1 include:spf.protection.outlook.com ?all"], {}, "FAIL"),
+    (["v=spf1 redirect=spf.x.com"], {"spfRedirect": {"domain": "spf.x.com", "txt": ["v=spf1 ip4:1.2.3.4 -all"]}}, "PASS"),
+    (["v=spf1 redirect=spf.x.com"], {"spfRedirect": {"domain": "spf.x.com", "txt": ["v=spf1 ip4:1.2.3.4 +all"]}}, "FAIL"),
+    (["v=spf1 -all", "v=spf1 mx -all"], {}, "FAIL"),
+])
+def test_spf_cis_criteria(tmp_path, txt, extra, status):
+    raw = make_raw(tmp_path, graph__domains=[{"id": "x.nl", "isVerified": True, "supportedServices": ["Email"]}],
+                   dns__records={"x.nl": {"txt": txt, **extra}})
+    assert REGISTRY["2.1.8"](raw).status == status
 
 
 def test_forwarding_rule_detected(tmp_path):
     raw = make_raw(tmp_path,
                    exo__hostedOutboundSpamFilterPolicies=[{"Identity": "Default", "AutoForwardingMode": "Off"}],
-                   exo__transportRules=[{"Name": "fwd", "State": "Enabled", "RedirectMessageTo": ["x@gmail.com"]}])
-    assert REGISTRY["6.2.1"](raw).status == "FAIL"
-
-
-def test_risk_based_mfa_is_not_mfa_for_all(tmp_path):
-    raw = make_raw(tmp_path, graph__conditionalAccessPolicies=[
-        ca(conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
-                       "signInRiskLevels": ["high"]})])
-    assert REGISTRY["5.2.2.2"](raw).status == "FAIL"
-    assert REGISTRY["5.2.2.1"](raw).status == "FAIL"
+                   graph__domains=[{"id": "x.nl", "isVerified": True}],
+                   exo__transportRules=[{"Name": "fwd", "State": "Enabled", "RedirectMessageTo": ["x@gmail.com"]},
+                                        {"Name": "intern", "State": "Enabled", "RedirectMessageTo": ["a@x.nl"]}])
+    res = REGISTRY["6.2.1"](raw)
+    assert res.status == "FAIL" and res.evidence["redirectTransportRules"][0]["Name"] == "fwd"
+    assert len(res.evidence["redirectTransportRules"]) == 1  # omleiden naar een eigen domein mag
 
 
 def test_setting_check_global_policy(tmp_path):
@@ -164,8 +204,12 @@ def _abt(timeout):
             {"ApplicationId": "default", "WebSessionIdleTimeout": timeout}]}})]}]
 
 
-AER = ca(displayName="Idle", grantControls=None, conditions={"applications": {"includeApplications": ["Office365"]}},
+AER = ca(displayName="Idle", grantControls=None, conditions={"applications": {"includeApplications": ["Office365"]},
+                                                              "clientAppTypes": ["browser"]},
          sessionControls={"applicationEnforcedRestrictions": {"isEnabled": True}})
+AER_ALL_CLIENTS = ca(displayName="Idle2", grantControls=None, conditions={"applications": {"includeApplications": ["Office365"]},
+                                                                       "clientAppTypes": ["browser", "mobileAppsAndDesktopClients"]},
+                     sessionControls={"applicationEnforcedRestrictions": {"isEnabled": True}})
 
 
 @pytest.mark.parametrize("timeout,policies,status", [
@@ -173,6 +217,7 @@ AER = ca(displayName="Idle", grantControls=None, conditions={"applications": {"i
     ("1.00:00:00", [AER], "FAIL"),          # 24 uur
     ("01:00:00", [ca()], "FAIL"),           # geen CA-beleid met app enforced restrictions
     (None, [AER], "FAIL"),                  # geen timeoutbeleid
+    ("01:00:00", [AER_ALL_CLIENTS], "FAIL"),  # CIS: alleen client-app Browser
 ])
 def test_idle_session_timeout(tmp_path, timeout, policies, status):
     raw = make_raw(tmp_path, graph__activityBasedTimeoutPolicies=_abt(timeout) if timeout else [],
@@ -220,14 +265,28 @@ def test_sspr_all_users(tmp_path, flags, status):
     assert REGISTRY["5.2.4.1"](make_raw(tmp_path, graph__userRegistrationDetails=users)).status == status
 
 
-@pytest.mark.parametrize("enabled,vips,status", [
-    (True, [{"UserPrincipalName": "ceo@x.nl"}], "PASS"),
-    (True, [], "FAIL"),
-    (False, [{"UserPrincipalName": "ceo@x.nl"}], "FAIL"),
+def _alert(threat, **kw):
+    a = {"Name": f"{threat} VIP", "ThreatType": threat, "Severity": "High", "Filter": "(Mail.Direction -eq 'Inbound')",
+         "RecipientTags": ["Priority account"], "NotificationEnabled": True, "NotifyUser": ["soc@x.nl"], "Disabled": False}
+    a.update(kw)
+    return a
+
+
+@pytest.mark.parametrize("enabled,alerts,status", [
+    (True, [_alert("Phish"), _alert("Malware")], "PASS"),
+    (True, [_alert("Phish")], "FAIL"),                                   # geen malware-waarschuwing
+    (True, [_alert("Phish"), _alert("Malware", Severity="Medium")], "FAIL"),
+    (True, [_alert("Phish"), _alert("Malware", Disabled=True)], "FAIL"),
+    (False, [_alert("Phish"), _alert("Malware")], "FAIL"),
 ])
-def test_priority_account_protection(tmp_path, enabled, vips, status):
-    raw = make_raw(tmp_path, exo__emailTenantSettings={"EnablePriorityAccountProtection": enabled}, exo__priorityAccounts=vips)
+def test_priority_account_protection(tmp_path, enabled, alerts, status):
+    raw = make_raw(tmp_path, exo__emailTenantSettings={"EnablePriorityAccountProtection": enabled}, ipps__protectionAlerts=alerts)
     assert REGISTRY["2.4.1"](raw).status == status
+
+
+def test_priority_account_protection_without_alerts_dataset_is_manual(tmp_path):
+    raw = make_raw(tmp_path, exo__emailTenantSettings={"EnablePriorityAccountProtection": True})
+    assert REGISTRY["2.4.1"](raw).status == "MANUAL"
 
 
 def test_spo_checks_fall_back_to_spo_tenant(tmp_path):
@@ -301,7 +360,7 @@ def test_user_risk_requires_every_time(tmp_path, freq, status):
     (0, 0, 0, "BlockUser", "FAIL"), (1000, 1000, 1000, "BlockUser", "FAIL"), (500, 1000, 1000, "BlockUserForToday", "FAIL")])
 def test_outbound_limits_cis_values(tmp_path, ext, intl, day, action, status):
     pol = {"Identity": "Default", "IsDefault": True, "RecipientLimitExternalPerHour": ext, "RecipientLimitInternalPerHour": intl,
-           "RecipientLimitPerDay": day, "ActionWhenThresholdReached": action}
+           "RecipientLimitPerDay": day, "ActionWhenThresholdReached": action, "NotifyOutboundSpamRecipients": ["soc@x.nl"]}
     assert REGISTRY["2.1.15"](make_raw(tmp_path, exo__hostedOutboundSpamFilterPolicies=[pol])).status == status
 
 
@@ -316,16 +375,22 @@ def test_admin_scope_ignores_reader_roles(tmp_path):
     assert REGISTRY["1.1.1"](make_raw(tmp_path, graph__privilegedRoleMembers=roles)).status == "PASS"
 
 
-def test_device_quota_20_passes(tmp_path):
-    assert REGISTRY["5.1.4.2"](make_raw(tmp_path, graph__deviceRegistrationPolicy={"userDeviceQuota": 20})).status == "PASS"
+@pytest.mark.parametrize("quota,status", [(10, "PASS"), (5, "PASS"), (11, "FAIL"), (20, "FAIL"), (50, "FAIL")])
+def test_device_quota_cis_v7(tmp_path, quota, status):
+    # CIS v7.0.0: 10 of minder
+    assert REGISTRY["5.1.4.2"](make_raw(tmp_path, graph__deviceRegistrationPolicy={"userDeviceQuota": quota})).status == status
 
 
 def test_dlp_copilot_location_as_string(tmp_path):
     """Sher (2026-12-03): Locations als één JSON-string i.p.v. een lijst."""
     pol = {"Name": "Default DLP policy - Protect sensitive M365 Copilot interactions", "Mode": "Enable", "Enabled": True,
            "Workload": "Exchange, SharePoint, OneDriveForBusiness, Applications",
-           "Locations": '[{"Workload":"Applications","Location":"Copilot.M365"}]', "TeamsLocation": None}
-    assert REGISTRY["3.2.3"](make_raw(tmp_path, ipps__dlpPolicies=[pol])).status == "PASS"
+           "Locations": '[{"Workload":"Applications","Location":"Copilot.M365","Inclusions":[{"Type":"Tenant","Identity":"All"}]}]',
+           "ExchangeLocation": None, "TeamsLocation": None}
+    raw = make_raw(tmp_path, ipps__dlpPolicies=[pol])
+    assert REGISTRY["3.2.3"](raw).status == "PASS"
+    # CIS 3.2.1: een locatie Exchange/SharePoint/OneDrive/Teams moet gedefinieerd zijn; alleen Copilot is niet genoeg
+    assert REGISTRY["3.2.1"](raw).status == "FAIL"
 
 
 @pytest.mark.parametrize("zap,rules,status,word", [
@@ -336,3 +401,301 @@ def test_dlp_copilot_location_as_string(tmp_path):
 def test_teams_zap_with_rule_exceptions(tmp_path, zap, rules, status, word):
     r = REGISTRY["2.4.4"](make_raw(tmp_path, exo__teamsProtectionPolicy={"ZapEnabled": zap}, exo__teamsProtectionPolicyRule=rules))
     assert r.status == status and word in r.summary
+
+
+# ------------------------------------------------------------- CIS v7.0.0-audits (3 december 2026)
+@pytest.mark.parametrize("val,status", [(False, "PASS"), (True, "FAIL")])
+def test_users_cannot_create_security_groups(tmp_path, val, status):
+    raw = make_raw(tmp_path, graph__authorizationPolicy={"defaultUserRolePermissions": {"allowedToCreateSecurityGroups": val}})
+    assert REGISTRY["5.1.3.1"](raw).status == status
+
+
+@pytest.mark.parametrize("grants,status", [
+    (["ManagePermissionGrantsForSelf.microsoft-user-default-low"], "FAIL"),
+    (["ManagePermissionGrantsForSelf.microsoft-user-default-legacy"], "FAIL"),
+    (["ManagePermissionGrantsForSelf.custom-policy"], "PASS"),      # CIS faalt alleen op low en legacy
+    ([], "PASS"),
+])
+def test_user_consent_cis_values(tmp_path, grants, status):
+    raw = make_raw(tmp_path, graph__authorizationPolicy={"defaultUserRolePermissions": {"permissionGrantPoliciesAssigned": grants}})
+    assert REGISTRY["5.1.5.1"](raw).status == status
+
+
+def test_admin_consent_only_is_enabled(tmp_path):
+    raw = make_raw(tmp_path, graph__adminConsentRequestPolicy={"isEnabled": True, "reviewers": []})
+    assert REGISTRY["5.1.5.2"](raw).status == "PASS"
+
+
+def _amp(app, sp, enabled=True):
+    return {"isEnabled": enabled, "applicationRestrictions": {"passwordCredentials": app},
+            "servicePrincipalRestrictions": {"passwordCredentials": sp}}
+
+
+R_OK = {"restrictionType": "passwordLifetime", "state": "enabled", "maxLifetime": "P90D",
+        "restrictForAppsCreatedAfterDateTime": "0001-01-01T00:00:00Z"}
+
+
+@pytest.mark.parametrize("app,sp,status", [
+    ([R_OK], [R_OK], "PASS"),
+    ([R_OK], [], "FAIL"),                                               # service principals niet beperkt
+    ([{**R_OK, "maxLifetime": "P365D"}], [R_OK], "FAIL"),
+    ([{**R_OK, "restrictForAppsCreatedAfterDateTime": "2099-01-01T00:00:00Z"}], [R_OK], "FAIL"),
+    ([{**R_OK, "restrictForAppsCreatedAfterDateTime": "2020-01-01T00:00:00Z"}], [R_OK], "PASS"),
+])
+def test_app_password_lifetime_both_parts(tmp_path, app, sp, status):
+    assert REGISTRY["5.1.5.4"](make_raw(tmp_path, graph__appManagementPolicy=_amp(app, sp))).status == status
+
+
+def test_b2b_empty_allowed_domains_is_compliant(tmp_path):
+    assert REGISTRY["5.1.6.1"](make_raw(tmp_path, graph__b2bManagementPolicy=_b2b({"AllowedDomains": []}))).status == "PASS"
+
+
+def _ga_member(kind, i):
+    return {"@odata.type": f"#microsoft.graph.{kind}", "id": f"{kind}{i}", "userPrincipalName": f"u{i}@x.nl", "displayName": f"g{i}"}
+
+
+def test_global_admin_count_includes_group_members(tmp_path):
+    raw = make_raw(tmp_path, graph__privilegedRoleMembers=[{"roleTemplateId": "62e90394-69f5-4237-9190-012177145e10",
+                                                            "members": [_ga_member("user", 1), _ga_member("group", 9)]}],
+                   graph__roleGroupMembers=[{"groupId": "group9", "members": [_ga_member("user", i) for i in range(2, 6)]}])
+    res = REGISTRY["1.1.3"](raw)
+    assert res.status == "FAIL" and res.evidence["count"] == 5
+
+
+def _assign(role, kind, atype, end=None, who="a@x.nl"):
+    return {"roleDefinitionId": role, "assignmentType": atype, "endDateTime": end,
+            "principal": {"@odata.type": f"#microsoft.graph.{kind}", "userPrincipalName": who, "displayName": who}}
+
+
+GA_ID = "62e90394-69f5-4237-9190-012177145e10"
+EXA_ID = "29232cdf-9323-42fd-ade2-1d097af3e4de"
+
+
+@pytest.mark.parametrize("assignments,status", [
+    ([_assign(GA_ID, "user", "Assigned", who="bg1"), _assign(GA_ID, "user", "Assigned", who="bg2"),
+      _assign(EXA_ID, "user", "Activated")], "PASS"),
+    ([_assign(GA_ID, "user", "Assigned", who=f"bg{i}") for i in range(3)], "FAIL"),   # meer dan 2 permanente GA
+    ([_assign(EXA_ID, "user", "Assigned")], "FAIL"),
+    ([_assign(EXA_ID, "servicePrincipal", "Assigned")], "FAIL"),                        # geen einddatum
+    ([_assign(EXA_ID, "servicePrincipal", "Assigned", end="2027-01-01T00:00:00Z")], "PASS"),
+])
+def test_privileged_assignments_activated(tmp_path, assignments, status):
+    raw = make_raw(tmp_path, graph__roleAssignmentScheduleInstances=assignments,
+                   graph__privilegedRoleDefinitions=[{"id": GA_ID, "displayName": "Global Administrator"},
+                                                     {"id": EXA_ID, "displayName": "Exchange Administrator"}])
+    assert REGISTRY["5.3.1"](raw).status == status
+
+
+def _review(query, decision="Deny", **settings):
+    st = {"mailNotificationsEnabled": True, "reminderNotificationsEnabled": True, "justificationRequiredOnApproval": True,
+          "autoApplyDecisionsEnabled": True, "defaultDecision": decision, "instanceDurationInDays": 14,
+          "recurrence": {"pattern": {"type": "absoluteMonthly"}, "range": {"type": "noEnd", "startDate": "2026-01-01"}}}
+    st.update(settings)
+    return {"displayName": "r", "reviewers": [{"query": "/users/x"}], "settings": st,
+            "scope": {"principalScopes": [{"query": "/v1.0/users"}, {"query": "/v1.0/groups"}],
+                      "resourceScopes": [{"query": query}]}}
+
+
+@pytest.mark.parametrize("review,status", [
+    (_review("/users?$filter=(userType eq 'Guest')"), "PASS"),
+    (_review("/users?$filter=(userType eq 'Guest')", instanceDurationInDays=30), "FAIL"),
+    (_review("/users?$filter=(userType eq 'Guest')", decision="None"), "FAIL"),
+])
+def test_guest_access_reviews_cis(tmp_path, review, status):
+    assert REGISTRY["5.3.2"](make_raw(tmp_path, graph__accessReviews=[review])).status == status
+
+
+def test_role_access_reviews_need_all_six(tmp_path):
+    from cisaudit.checks.pim import REVIEW_ROLES
+    reviews = [_review(f"/roleManagement/directory/roleDefinitions/{r}", decision="None") for r in REVIEW_ROLES]
+    assert REGISTRY["5.3.3"](make_raw(tmp_path, graph__accessReviews=reviews)).status == "PASS"
+    (tmp_path / "b").mkdir()
+    assert REGISTRY["5.3.3"](make_raw(tmp_path / "b", graph__accessReviews=reviews[:5])).status == "FAIL"
+
+
+def _phish(**kw):
+    p = {"Identity": "CIS", "Enabled": True, "PhishThresholdLevel": 3, "TargetedUsersToProtect": ["ceo;ceo@x.nl"],
+         **{k: v for k, v in __import__("cisaudit.checks.defender", fromlist=["x"]).ANTIPHISH_WANT.items()}}
+    p.update(kw)
+    return p
+
+
+@pytest.mark.parametrize("pol,rules,status", [
+    (_phish(), [{"AntiPhishPolicy": "CIS", "State": "Enabled", "RecipientDomainIs": ["x.nl"]}], "PASS"),
+    (_phish(), [{"AntiPhishPolicy": "CIS", "State": "Disabled", "RecipientDomainIs": ["x.nl"]}], "FAIL"),
+    (_phish(), [], "FAIL"),                                               # geen regel
+    (_phish(HonorDmarcPolicy=False), [{"AntiPhishPolicy": "CIS", "State": "Enabled", "RecipientDomainIs": ["x.nl"]}], "FAIL"),
+    (_phish(TargetedUsersToProtect=[]), [{"AntiPhishPolicy": "CIS", "State": "Enabled", "RecipientDomainIs": ["x.nl"]}], "FAIL"),
+])
+def test_anti_phishing_cis_fields(tmp_path, pol, rules, status):
+    raw = make_raw(tmp_path, exo__antiPhishPolicies=[pol], exo__antiPhishRules=rules)
+    assert REGISTRY["2.1.7"](raw).status == status
+
+
+def test_common_attachment_filter_needs_53_types(tmp_path):
+    from cisaudit.params import param
+    types = list(param("common_attachment_types"))
+    raw = make_raw(tmp_path, exo__malwareFilterPolicies=[{"Identity": "Default", "EnableFileFilter": True, "FileTypes": types}])
+    assert REGISTRY["2.1.2"](raw).status == "PASS"
+    (tmp_path / "b").mkdir()
+    raw = make_raw(tmp_path / "b", exo__malwareFilterPolicies=[{"Identity": "Default", "EnableFileFilter": True, "FileTypes": types[1:]}])
+    assert REGISTRY["2.1.2"](raw).status == "FAIL"
+
+
+@pytest.mark.parametrize("missing,state,status", [(0, "Enabled", "PASS"), (18, "Enabled", "PASS"), (19, "Enabled", "FAIL"),
+                                                  (0, "Disabled", "FAIL")])
+def test_comprehensive_attachment_filter_90_percent(tmp_path, missing, state, status):
+    from cisaudit.params import param
+    types = list(param("comprehensive_attachment_types"))[missing:]
+    raw = make_raw(tmp_path, exo__malwareFilterPolicies=[{"Identity": "CIS", "EnableFileFilter": True, "FileTypes": types}],
+                   exo__malwareFilterRules=[{"MalwareFilterPolicy": "CIS", "State": state}])
+    assert REGISTRY["2.1.11"](raw).status == status
+
+
+@pytest.mark.parametrize("presets,rules,status", [
+    # Strict preset heeft voorrang op een aangepast beleid dat niet voldoet
+    ([{"Identity": "Strict Preset Security Policy", "State": "Enabled"}], [{"SafeAttachmentPolicy": "Custom", "State": "Enabled", "Priority": 0}], "PASS"),
+    ([], [{"SafeAttachmentPolicy": "Custom", "State": "Enabled", "Priority": 0}], "FAIL"),
+    ([], [], "PASS"),                                                       # alleen het ingebouwde beleid
+])
+def test_safe_attachments_highest_priority(tmp_path, presets, rules, status):
+    pols = [{"Name": "Strict Preset Security Policy1", "Enable": True, "Action": "Block", "QuarantineTag": "AdminOnlyAccessPolicy"},
+            {"Name": "Custom", "Enable": True, "Action": "DynamicDelivery", "QuarantineTag": "AdminOnlyAccessPolicy"},
+            {"Name": "Built-In Protection Policy", "Enable": True, "Action": "Block", "QuarantineTag": "AdminOnlyAccessPolicy"}]
+    raw = make_raw(tmp_path, exo__safeAttachmentPolicies=pols, exo__safeAttachmentRules=rules,
+                   exo__presetPolicyRules={"eop": [], "atp": presets})
+    assert REGISTRY["2.1.4"](raw).status == status
+
+
+@pytest.mark.parametrize("eop,atp,status", [
+    ({"Identity": "Strict Preset Security Policy", "State": "Enabled", "SentToMemberOf": ["VIP"]},
+     {"Identity": "Strict Preset Security Policy", "State": "Enabled", "SentTo": ["ceo@x.nl"]}, "PASS"),
+    ({"Identity": "Strict Preset Security Policy", "State": "Enabled", "SentToMemberOf": ["VIP"]}, None, "FAIL"),
+    ({"Identity": "Strict Preset Security Policy", "State": "Enabled"},
+     {"Identity": "Strict Preset Security Policy", "State": "Enabled", "SentTo": ["ceo@x.nl"]}, "FAIL"),
+])
+def test_strict_preset_rules(tmp_path, eop, atp, status):
+    raw = make_raw(tmp_path, exo__presetPolicyRules={"eop": [eop], "atp": [atp] if atp else []})
+    assert REGISTRY["2.4.2"](raw).status == status
+
+
+def test_security_reporting_all_fields(tmp_path):
+    sub = {"ReportJunkToCustomizedAddress": True, "ReportNotJunkToCustomizedAddress": True, "ReportPhishToCustomizedAddress": True,
+           "ReportJunkAddresses": ["soc@x.nl"], "ReportNotJunkAddresses": ["soc@x.nl"], "ReportPhishAddresses": ["soc@x.nl"],
+           "ReportChatMessageEnabled": False, "ReportChatMessageToCustomizedAddressEnabled": True}
+    msg = [{"Identity": "Global", "AllowSecurityEndUserReporting": True}]
+    assert REGISTRY["8.6.1"](make_raw(tmp_path, teams__messagingPolicies=msg, exo__reportSubmissionPolicy=sub)).status == "PASS"
+    (tmp_path / "b").mkdir()
+    sub["ReportChatMessageEnabled"] = True
+    assert REGISTRY["8.6.1"](make_raw(tmp_path / "b", teams__messagingPolicies=msg, exo__reportSubmissionPolicy=sub)).status == "FAIL"
+
+
+@pytest.mark.parametrize("pol,fed,status", [
+    ({"EnableFederationAccess": False}, {"AllowFederatedUsers": True, "AllowAllKnownDomains": True}, "PASS"),
+    ({"EnableFederationAccess": True}, {"AllowFederatedUsers": True, "AllowAllKnownDomains": True}, "FAIL"),
+    ({"EnableFederationAccess": True}, {"AllowFederatedUsers": True, "AllowAllKnownDomains": False,
+                                        "AllowedDomainsList": [], "AllowedDomainsRaw": ""}, "PASS"),   # alles geblokkeerd
+])
+def test_teams_external_domains_cis(tmp_path, pol, fed, status):
+    raw = make_raw(tmp_path, teams__externalAccessPolicy=pol, teams__federationConfiguration=fed)
+    assert REGISTRY["8.2.1"](raw).status == status
+
+
+def test_teams_inbound_needs_inbound_flag(tmp_path):
+    raw = make_raw(tmp_path, teams__externalAccessPolicy={"EnableTeamsConsumerInbound": True},
+                   teams__federationConfiguration={"AllowTeamsConsumer": False, "AllowTeamsConsumerInbound": True})
+    assert REGISTRY["8.2.3"](raw).status == "FAIL"
+
+
+@pytest.mark.parametrize("val,status", [("EnabledExceptAnonymous", "PASS"), ("EnabledInMeetingOnlyForAllExceptAnonymous", "PASS"),
+                                        ("Disabled", "PASS"), ("Enabled", "FAIL"), ("EnabledInMeetingOnlyForAll", "FAIL")])
+def test_teams_meeting_chat_values(tmp_path, val, status):
+    raw = make_raw(tmp_path, teams__meetingPolicies=[{"Identity": "Global", "MeetingChatEnabledType": val}])
+    assert REGISTRY["8.5.5"](raw).status == status
+
+
+@pytest.mark.parametrize("cap,mode,domains,status", [
+    ("Disabled", "None", "", "PASS"), ("ExternalUserSharingOnly", "AllowList", "partner.nl", "PASS"),
+    ("ExternalUserSharingOnly", "AllowList", "", "FAIL"), ("ExternalUserSharingOnly", "BlockList", "gmail.com", "FAIL")])
+def test_spo_external_sharing_restricted(tmp_path, cap, mode, domains, status):
+    raw = make_raw(tmp_path, graph__sharepointSettings={"sharingCapability": cap, "sharingDomainRestrictionMode": mode,
+                                                        "sharingAllowedDomainList": domains.split()})
+    assert REGISTRY["7.2.6"](raw).status == status
+
+
+@pytest.mark.parametrize("tenant,status", [
+    ({"SharingCapability": "Disabled"}, "PASS"),
+    ({"SharingCapability": "ExternalUserSharingOnly", "WhoCanShareAuthenticatedGuestAllowList": ["c0ffee00-0000-0000-0000-000000000001"]}, "PASS"),
+    ({"SharingCapability": "ExternalUserSharingOnly", "WhoCanShareAuthenticatedGuestAllowList": []}, "FAIL"),
+    ({"SharingCapability": "ExternalUserSharingOnly"}, "MANUAL"),          # oudere run
+])
+def test_spo_sharing_security_group(tmp_path, tenant, status):
+    assert REGISTRY["7.2.8"](make_raw(tmp_path, spo__tenant=tenant)).status == status
+
+
+def _locs():
+    return [{"id": "office", "@odata.type": "#microsoft.graph.ipNamedLocation", "isTrusted": True, "ipRanges": [{"cidrAddress": "1.2.3.4/32"}]},
+            {"id": "bad", "@odata.type": "#microsoft.graph.countryNamedLocation", "isTrusted": False, "countriesAndRegions": ["KP"]}]
+
+
+def test_named_location_and_geo_block(tmp_path):
+    p = ca(displayName="geo", grantControls={"operator": "OR", "builtInControls": ["block"]},
+           conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                       "locations": {"includeLocations": ["bad"], "excludeLocations": ["AllTrusted"]}})
+    raw = make_raw(tmp_path, graph__namedLocations=_locs(), graph__conditionalAccessPolicies=[p])
+    assert REGISTRY["5.2.2.14"](raw).status == "PASS"   # geen beleid nodig dat de locatie gebruikt
+    assert REGISTRY["5.2.2.15"](raw).status == "PASS"
+
+
+@pytest.mark.parametrize("freq,status", [({"isEnabled": True, "frequencyInterval": "timeBased", "type": "days", "value": 7}, "PASS"),
+                                         ({"isEnabled": True, "frequencyInterval": "timeBased", "type": "hours", "value": 20}, "PASS"),
+                                         ({"isEnabled": True, "frequencyInterval": "timeBased", "type": "days", "value": 14}, "FAIL")])
+def test_periodic_reauth_max_7_days(tmp_path, freq, status):
+    p = ca(sessionControls={"signInFrequency": freq})
+    assert REGISTRY["5.2.2.13"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == status
+
+
+@pytest.mark.parametrize("controls,operator,status", [(["compliantDevice"], "OR", "PASS"),
+                                                      (["compliantDevice", "domainJoinedDevice"], "OR", "PASS"),
+                                                      (["domainJoinedDevice"], "OR", "FAIL"),
+                                                      (["compliantDevice", "mfa"], "OR", "FAIL"),
+                                                      (["compliantDevice", "domainJoinedDevice"], "AND", "FAIL")])
+def test_managed_device_cis(tmp_path, controls, operator, status):
+    p = ca(grantControls={"operator": operator, "builtInControls": controls})
+    assert REGISTRY["5.2.2.9"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == status
+
+
+def test_token_protection_cis(tmp_path):
+    p = ca(sessionControls={"secureSignInSession": {"isEnabled": True}},
+           conditions={"users": {"includeUsers": ["All"]},
+                       "applications": {"includeApplications": ["00000002-0000-0ff1-ce00-000000000000",
+                                                                "00000003-0000-0ff1-ce00-000000000000",
+                                                                "cc15fd57-2c6c-4117-a88c-83b1d56b4bbe"]},
+                       "platforms": {"includePlatforms": ["windows"]}, "clientAppTypes": ["mobileAppsAndDesktopClients"]})
+    assert REGISTRY["5.2.2.16"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == "PASS"
+    (tmp_path / "b").mkdir()
+    p["conditions"]["clientAppTypes"] = ["all"]
+    assert REGISTRY["5.2.2.16"](make_raw(tmp_path / "b", graph__conditionalAccessPolicies=[p])).status == "FAIL"
+
+
+def test_enrollment_restrictions_cis_platforms(tmp_path):
+    blocked = {"personalDeviceEnrollmentBlocked": True}
+    cfg = {"id": "x_DefaultPlatformRestrictions", "priority": 0,
+           **{k: blocked for k in ("windowsRestriction", "iosRestriction", "androidForWorkRestriction", "macOSRestriction", "androidRestriction")}}
+    assert REGISTRY["4.2"](make_raw(tmp_path, graph__enrollmentRestrictions=[cfg])).status == "PASS"
+    (tmp_path / "b").mkdir()
+    cfg["iosRestriction"] = {"personalDeviceEnrollmentBlocked": False, "platformBlocked": True}  # platform geblokkeerd telt ook
+    del cfg["androidForWorkRestriction"]                                                       # v1.0-run
+    assert REGISTRY["4.2"](make_raw(tmp_path / "b", graph__enrollmentRestrictions=[cfg])).status == "MANUAL"
+
+
+def test_outlook_addins_only_default_policy(tmp_path):
+    pols = [{"Identity": "Default Role Assignment Policy", "IsDefault": True, "AssignedRoles": ["MyBaseOptions"]},
+            {"Identity": "Extra", "IsDefault": False, "AssignedRoles": ["My Custom Apps"]}]
+    assert REGISTRY["6.3.1"](make_raw(tmp_path, exo__roleAssignmentPolicies=pols)).status == "PASS"
+
+
+def test_mfa_all_users_with_platform_condition_is_manual(tmp_path):
+    p = ca(conditions={"users": {"includeUsers": ["All"]}, "applications": {"includeApplications": ["All"]},
+                       "platforms": {"includePlatforms": ["android"]}})
+    assert REGISTRY["5.2.2.2"](make_raw(tmp_path, graph__conditionalAccessPolicies=[p])).status == "MANUAL"

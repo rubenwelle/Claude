@@ -53,7 +53,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.4.1'
+$CollectorVersion = '0.5.0'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
@@ -251,7 +251,22 @@ Save-Dataset 'graph.privilegedRoleMembers' 'GET /v1.0/directoryRoles + /members 
         [ordered]@{
             roleTemplateId  = $r.roleTemplateId
             roleDisplayName = $r.displayName
-            members         = Invoke-Graph "/v1.0/directoryRoles/$($r.id)/members?`$select=id,userPrincipalName,onPremisesSyncEnabled,accountEnabled,assignedLicenses"
+            members         = Invoke-Graph "/v1.0/directoryRoles/$($r.id)/members?`$select=id,displayName,userPrincipalName,onPremisesSyncEnabled,accountEnabled,assignedLicenses"
+        }
+    })
+}
+Save-Dataset 'graph.roleGroupMembers' 'GET /v1.0/groups/{id}/members voor groepen met een directoryrol (1.1.3)' {
+    # CIS 1.1.3 telt ook de gebruikers in (role-assignable) groepen die de rol Global Administrator hebben
+    $roles = Invoke-Graph '/v1.0/directoryRoles'
+    $groupIds = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($r in $roles) {
+        $members = Invoke-Graph "/v1.0/directoryRoles/$($r.id)/members?`$select=id"
+        foreach ($m in $members) { if ($m.'@odata.type' -eq '#microsoft.graph.group') { [void]$groupIds.Add($m.id) } }
+    }
+    , @(foreach ($g in $groupIds) {
+        [ordered]@{
+            groupId = $g
+            members = Invoke-Graph "/v1.0/groups/$g/members?`$select=id,displayName,userPrincipalName"
         }
     })
 }
@@ -346,8 +361,9 @@ Save-Dataset 'graph.pimRolePolicies' 'GET /v1.0/policies/roleManagementPolicyAss
 Save-Dataset 'graph.roleAssignmentScheduleInstances' 'GET /v1.0/roleManagement/directory/roleAssignmentScheduleInstances' {
     Invoke-Graph '/v1.0/roleManagement/directory/roleAssignmentScheduleInstances?$expand=principal'
 }
-Save-Dataset 'graph.roleEligibilitySchedules' 'GET /v1.0/roleManagement/directory/roleEligibilitySchedules' {
-    Invoke-Graph '/v1.0/roleManagement/directory/roleEligibilitySchedules'
+Save-Dataset 'graph.privilegedRoleDefinitions' 'GET /beta/roleManagement/directory/roleDefinitions?$filter=isPrivileged eq true' {
+    # CIS 5.3.1: rollen met de markering 'Privileged' (ingebouwd en aangepast)
+    Invoke-Graph '/beta/roleManagement/directory/roleDefinitions?$filter=isPrivileged eq true&$select=id,displayName,isPrivileged,isBuiltIn,isEnabled,templateId'
 }
 Save-Dataset 'graph.accessReviews' 'GET /v1.0/identityGovernance/accessReviews/definitions' {
     Invoke-Graph '/v1.0/identityGovernance/accessReviews/definitions'
@@ -355,8 +371,9 @@ Save-Dataset 'graph.accessReviews' 'GET /v1.0/identityGovernance/accessReviews/d
 Save-Dataset 'graph.intuneSettings' 'GET /v1.0/deviceManagement/settings' {
     (Invoke-Graph '/v1.0/deviceManagement?$select=settings' -Single).settings
 }
-Save-Dataset 'graph.enrollmentRestrictions' 'GET /v1.0/deviceManagement/deviceEnrollmentConfigurations' {
-    Invoke-Graph '/v1.0/deviceManagement/deviceEnrollmentConfigurations'
+Save-Dataset 'graph.enrollmentRestrictions' 'GET /beta/deviceManagement/deviceEnrollmentConfigurations' {
+    # CIS 4.2 gebruikt beta: alleen daar staat androidForWorkRestriction in
+    Invoke-Graph '/beta/deviceManagement/deviceEnrollmentConfigurations'
 }
 Save-Dataset 'graph.adminAppsAndServices' 'GET /beta/admin/appsAndServices' {
     Invoke-Graph '/beta/admin/appsAndServices' -Single
@@ -386,8 +403,23 @@ function Get-TxtRecord([string] $Name) {
 Save-Dataset 'dns.records' 'TXT <domein> en TXT _dmarc.<domein> (publieke DNS)' {
     $domains = Get-Content (Join-Path $rawDir 'graph.domains.json') -Raw | ConvertFrom-Json
     $out = [ordered]@{}
-    foreach ($d in $domains.data | Where-Object { $_.isVerified -and $_.id -notlike '*.onmicrosoft.com' }) {
-        $out[$d.id] = [ordered]@{ txt = Get-TxtRecord $d.id; dmarc = Get-TxtRecord "_dmarc.$($d.id)" }
+    # Eigen domeinen plus het initiële *.onmicrosoft.com-domein (CIS 2.1.10 telt dat mee); niet *.mail.onmicrosoft.com
+    foreach ($d in $domains.data | Where-Object { $_.isVerified -and ($_.id -notlike '*.onmicrosoft.com' -or ($_.isInitial -and $_.id -notlike '*.mail.onmicrosoft.com')) }) {
+        $txt = @(Get-TxtRecord $d.id)
+        $entry = [ordered]@{ txt = $txt; dmarc = @(Get-TxtRecord "_dmarc.$($d.id)") }
+        # SPF met redirect=: CIS 2.1.8 toetst dan het record waarnaar verwezen wordt
+        $spf = @($txt | Where-Object { $_ -like 'v=spf1*' })
+        if ($spf.Count -eq 1 -and $spf[0] -match 'redirect=([^\s]+)') {
+            $entry.spfRedirect = [ordered]@{ domain = $Matches[1]; txt = @(Get-TxtRecord $Matches[1]) }
+        }
+        # Subdomein: DMARC van het organisatiedomein (laatste twee labels) voor de terugval uit RFC 7489
+        $labels = $d.id.Split('.')
+        if ($labels.Count -gt 2) {
+            $org = ($labels[-2..-1] -join '.')
+            $entry.orgDomain = $org
+            $entry.orgDmarc = @(Get-TxtRecord "_dmarc.$org")
+        }
+        $out[$d.id] = $entry
     }
     $out
 }
@@ -444,13 +476,26 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
         Save-Dataset 'exo.safeAttachmentPolicies' 'Get-SafeAttachmentPolicy' {
             , @(Get-SafeAttachmentPolicy | Select-Object Name, Identity, Enable, Action, QuarantineTag)
         }
+        Save-Dataset 'exo.safeAttachmentRules' 'Get-SafeAttachmentRule' {
+            # CIS 2.1.4: prioriteit van aangepaste Safe Attachments-beleidsregels
+            , @(Get-SafeAttachmentRule -ErrorAction SilentlyContinue | Select-Object Name, SafeAttachmentPolicy, State, Priority)
+        }
         Save-Dataset 'exo.atpPolicyForO365' 'Get-AtpPolicyForO365' {
             Get-AtpPolicyForO365 | Select-Object EnableATPForSPOTeamsODB, EnableSafeDocs, AllowSafeDocsOpen
         }
         Save-Dataset 'exo.antiPhishPolicies' 'Get-AntiPhishPolicy' {
             , @(Get-AntiPhishPolicy | Select-Object Identity, IsDefault, Enabled, PhishThresholdLevel, EnableMailboxIntelligence,
                 EnableMailboxIntelligenceProtection, EnableSpoofIntelligence, EnableTargetedUserProtection, EnableOrganizationDomainsProtection,
-                TargetedUserProtectionAction, MailboxIntelligenceProtectionAction)
+                TargetedUserProtectionAction, TargetedDomainProtectionAction, MailboxIntelligenceProtectionAction,
+                EnableFirstContactSafetyTips, EnableSimilarUsersSafetyTips, EnableSimilarDomainsSafetyTips,
+                EnableUnusualCharactersSafetyTips, HonorDmarcPolicy,
+                @{ n = 'TargetedUsersToProtect'; e = { @($_.TargetedUsersToProtect | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'exo.antiPhishRules' 'Get-AntiPhishRule' {
+            , @(Get-AntiPhishRule | Select-Object Name, AntiPhishPolicy, Priority, State,
+                @{ n = 'SentTo'; e = { @($_.SentTo | ForEach-Object { "$_" }) } },
+                @{ n = 'SentToMemberOf'; e = { @($_.SentToMemberOf | ForEach-Object { "$_" }) } },
+                @{ n = 'RecipientDomainIs'; e = { @($_.RecipientDomainIs | ForEach-Object { "$_" }) } })
         }
         Save-Dataset 'exo.hostedConnectionFilterPolicy' 'Get-HostedConnectionFilterPolicy' {
             , @(Get-HostedConnectionFilterPolicy | Select-Object Identity, EnableSafeList, @{ n = 'IPAllowList'; e = { @($_.IPAllowList | ForEach-Object { "$_" }) } })
@@ -488,6 +533,10 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
             , @(Get-MalwareFilterPolicy | Select-Object Identity, IsDefault, EnableFileFilter, FileTypes, ZapEnabled,
                 EnableInternalSenderAdminNotifications, InternalSenderAdminAddress)
         }
+        Save-Dataset 'exo.malwareFilterRules' 'Get-MalwareFilterRule' {
+            # CIS 2.1.11: het beleid moet een regel met State = Enabled hebben
+            , @(Get-MalwareFilterRule | Select-Object Name, MalwareFilterPolicy, State, Priority)
+        }
         Save-Dataset 'exo.dkimSigningConfig' 'Get-DkimSigningConfig' {
             , @(Get-DkimSigningConfig | Select-Object Domain, Enabled, Status)
         }
@@ -522,9 +571,6 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
             # 2.4.1 Priority account protection
             Get-EmailTenantSettings | Select-Object Identity, EnablePriorityAccountProtection
         }
-        Save-Dataset 'exo.priorityAccounts' 'Get-User -IsVIP' {
-            , @(Get-User -IsVIP -ResultSize Unlimited | Select-Object UserPrincipalName, WindowsEmailAddress)
-        }
         Save-Dataset 'exo.mailboxAudit' 'Get-EXOMailbox -PropertySets Audit (gebruikersmailboxen)' {
             , @(Get-EXOMailbox -RecipientTypeDetails UserMailbox -ResultSize Unlimited -PropertySets Minimum, Audit |
                 Select-Object UserPrincipalName, AuditEnabled,
@@ -534,7 +580,10 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipExchange) {
         }
         Save-Dataset 'exo.reportSubmissionPolicy' 'Get-ReportSubmissionPolicy' {
             Get-ReportSubmissionPolicy | Select-Object Identity, ReportChatMessageEnabled, ReportChatMessageToCustomizedAddressEnabled,
-                EnableReportToMicrosoft, ReportJunkToCustomizedAddress, ReportPhishToCustomizedAddress
+                EnableReportToMicrosoft, ReportJunkToCustomizedAddress, ReportNotJunkToCustomizedAddress, ReportPhishToCustomizedAddress,
+                @{ n = 'ReportJunkAddresses'; e = { @($_.ReportJunkAddresses | ForEach-Object { "$_" }) } },
+                @{ n = 'ReportNotJunkAddresses'; e = { @($_.ReportNotJunkAddresses | ForEach-Object { "$_" }) } },
+                @{ n = 'ReportPhishAddresses'; e = { @($_.ReportPhishAddresses | ForEach-Object { "$_" }) } }
         }
     } catch {
         $log.Add([ordered]@{ dataset = 'exo.*'; source = 'Connect-ExchangeOnline'; success = $false; error = $_.Exception.Message })
@@ -561,12 +610,25 @@ if ($OnlySection -eq 'Exchange' -and -not $SkipCompliance) {
             , @(Get-DlpCompliancePolicy | Select-Object Name, Mode, Enabled, Workload,
                 @{ n = 'Locations'; e = { @($_.Locations | ForEach-Object { "$_" }) } },
                 @{ n = 'ExchangeLocation'; e = { @($_.ExchangeLocation | ForEach-Object { "$_" }) } },
-                @{ n = 'TeamsLocation'; e = { @($_.TeamsLocation | ForEach-Object { "$_" }) } })
+                @{ n = 'SharePointLocation'; e = { @($_.SharePointLocation | ForEach-Object { "$_" }) } },
+                @{ n = 'OneDriveLocation'; e = { @($_.OneDriveLocation | ForEach-Object { "$_" }) } },
+                @{ n = 'TeamsLocation'; e = { @($_.TeamsLocation | ForEach-Object { "$_" }) } },
+                @{ n = 'TeamsLocationException'; e = { @($_.TeamsLocationException | ForEach-Object { "$_" }) } },
+                @{ n = 'EnforcementPlanes'; e = { @($_.EnforcementPlanes | ForEach-Object { "$_" }) } },
+                @{ n = 'LocationInclusions'; e = { @($_.LocationInclusions | ForEach-Object { "$_" }) } },
+                @{ n = 'LocationExclusions'; e = { @($_.LocationExclusions | ForEach-Object { "$_" }) } })
         }
         Save-Dataset 'ipps.labelPolicies' 'Get-LabelPolicy' {
-            , @(Get-LabelPolicy | Select-Object Name, Enabled, Mode,
+            , @(Get-LabelPolicy -WarningAction Ignore | Select-Object Name, Enabled, Mode, Type,
                 @{ n = 'Labels'; e = { @($_.Labels | ForEach-Object { "$_" }) } },
                 @{ n = 'ExchangeLocation'; e = { @($_.ExchangeLocation | ForEach-Object { "$_" }) } })
+        }
+        Save-Dataset 'ipps.protectionAlerts' 'Get-ProtectionAlert (RecipientTags Priority account)' {
+            # CIS 2.4.1: waarschuwingsbeleid voor prioriteitsaccounts (Phish en Malware)
+            , @(Get-ProtectionAlert | Where-Object { "$($_.RecipientTags)" -match 'Priority account' } |
+                Select-Object Name, ThreatType, Severity, Filter, NotificationEnabled, Disabled,
+                @{ n = 'RecipientTags'; e = { @($_.RecipientTags | ForEach-Object { "$_" }) } },
+                @{ n = 'NotifyUser'; e = { @($_.NotifyUser | ForEach-Object { "$_" }) } })
         }
     } catch {
         $log.Add([ordered]@{ dataset = 'ipps.*'; source = 'Connect-IPPSSession'; success = $false; error = $_.Exception.Message })
@@ -621,7 +683,8 @@ if ($OnlySection -eq 'Teams') {
             $list = @($allowed.AllowedDomain | ForEach-Object { $_.Domain } | Where-Object { $_ })
             [ordered]@{
                 AllowFederatedUsers  = $f.AllowFederatedUsers
-                AllowAllKnownDomains = ("$allowed" -match 'AllowAllKnownDomains') -or (-not $list -and $f.AllowFederatedUsers)
+                AllowAllKnownDomains = ("$allowed" -match 'AllowAllKnownDomains')
+                AllowedDomainsRaw    = "$allowed"
                 AllowedDomainsList   = $list
                 BlockedDomains       = @($f.BlockedDomains | ForEach-Object { "$_" })
                 AllowTeamsConsumer   = $f.AllowTeamsConsumer
@@ -629,6 +692,11 @@ if ($OnlySection -eq 'Teams') {
                 ExternalAccessWithTrialTenants = "$($f.ExternalAccessWithTrialTenants)"
                 AllowPublicUsers     = $f.AllowPublicUsers
             }
+        }
+        Save-Dataset 'teams.externalAccessPolicy' 'Get-CsExternalAccessPolicy -Identity Global' {
+            # CIS 8.2.1-8.2.3: het Global-beleid is de eerste manier om te slagen
+            Get-CsExternalAccessPolicy -Identity Global | Select-Object Identity, EnableFederationAccess, EnableTeamsConsumerAccess,
+                EnableTeamsConsumerInbound
         }
         Save-Dataset 'teams.meetingPolicies' 'Get-CsTeamsMeetingPolicy' {
             , @(Get-CsTeamsMeetingPolicy | Select-Object Identity, AllowAnonymousUsersToJoinMeeting, AllowAnonymousUsersToStartMeeting,
@@ -665,6 +733,7 @@ $spoTenantProps = @('SharingCapability', 'OneDriveSharingCapability', 'DefaultSh
     @{ n = 'SharingAllowedDomainList'; e = { "$($_.SharingAllowedDomainList)" } },
     @{ n = 'SharingBlockedDomainList'; e = { "$($_.SharingBlockedDomainList)" } },
     @{ n = 'WhoCanShareAllowListInTenant'; e = { "$($_.WhoCanShareAllowListInTenant)" } },
+    @{ n = 'WhoCanShareAuthenticatedGuestAllowList'; e = { @($_.WhoCanShareAuthenticatedGuestAllowList | ForEach-Object { "$_" }) } },
     @{ n = 'GuestSharingGroupAllowListInTenantByPrincipalIdentity'; e = { @($_.GuestSharingGroupAllowListInTenantByPrincipalIdentity | ForEach-Object { "$_" }) } })
 if (-not $SkipSharePoint -and -not $OnlySection) {
     Write-Host 'SharePoint Online (apart proces)'
@@ -680,9 +749,6 @@ if ($OnlySection -eq 'SharePoint' -and $isInteractive) {
         catch { Import-Module Microsoft.Online.SharePoint.PowerShell -DisableNameChecking -UseWindowsPowerShell -ErrorAction Stop }
         Connect-SPOService -Url $cfg.spoAdminUrl
         Save-Dataset 'spo.tenant' 'Get-SPOTenant' { Get-SPOTenant | Select-Object $spoTenantProps }
-        Save-Dataset 'spo.sites' 'Get-SPOSite -IncludePersonalSite $true -Limit All' {
-            , @(Get-SPOSite -IncludePersonalSite $true -Limit All | Select-Object Url, Template, DenyAddAndCustomizePages)
-        }
     } catch {
         $log.Add([ordered]@{ dataset = 'spo.*'; source = 'Connect-SPOService'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met SharePoint Online: $($_.Exception.Message)" -ForegroundColor Red
@@ -701,9 +767,6 @@ if ($OnlySection -eq 'SharePoint' -and $isInteractive) {
             Connect-PnPOnline -Url $cfg.spoAdminUrl -ClientId $cfg.appId -Tenant $cfg.tenantDomain -Thumbprint $cfg.certificateThumbprint
         }
         Save-Dataset 'spo.tenant' 'Get-PnPTenant' { Get-PnPTenant | Select-Object $spoTenantProps }
-        Save-Dataset 'spo.sites' 'Get-PnPTenantSite -IncludeOneDriveSites' {
-            , @(Get-PnPTenantSite -IncludeOneDriveSites | Select-Object Url, Template, DenyAddAndCustomizePages)
-        }
     } catch {
         $log.Add([ordered]@{ dataset = 'spo.*'; source = 'Connect-PnPOnline'; success = $false; error = $_.Exception.Message })
         Write-Host "  [fout] verbinden met SharePoint Online: $($_.Exception.Message)" -ForegroundColor Red

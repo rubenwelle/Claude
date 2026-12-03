@@ -130,20 +130,20 @@ def test_full_flow(env):
     job_url = r.headers["location"]
     assert env.post(f"/customers/{cid}/audits", data={"csrf": csrf}).status_code == 409  # al een taak bezig
     run_queued()
-    assert "Klaar: 161 controls" in env.get(job_url).text
+    assert "Klaar: 160 controls" in env.get(job_url).text
     from webapp.db import Audit, SessionLocal
     s = SessionLocal()
     audit = s.query(Audit).one()
     aid = audit.id
-    assert audit.status == "ready" and audit.summary["overall"]["total"] == 161
+    assert audit.status == "ready" and audit.summary["overall"]["total"] == 160
     run = json.loads((Path(audit.run_dir) / "run.json").read_text())
     assert run["operator"] == "A. Auditor"
     s.close()
 
     page = env.get(f"/audits/{aid}").text
     assert "Microsoft 365 admin center" in page and 'id="c-1.1.1"' in page
-    assert "161 van 161" in page
-    assert "4 van 161" not in env.get(f"/audits/{aid}", params={"status": "FAIL", "section": "1"}).text
+    assert "160 van 160" in page
+    assert "4 van 160" not in env.get(f"/audits/{aid}", params={"status": "FAIL", "section": "1"}).text
 
     # beoordelen
     r = env.post(f"/audits/{aid}/review/1.1.1", data={"verdict": "Voldoet niet", "risk": "Hoog", "comment": "Jan is synced",
@@ -282,14 +282,14 @@ def test_upload_interactive_run(env, monkeypatch):
     from webapp.db import Audit, SessionLocal
     s = SessionLocal()
     audit = s.query(Audit).one()
-    assert audit.status == "ready" and audit.summary["overall"]["total"] == 161
+    assert audit.status == "ready" and audit.summary["overall"]["total"] == 160
     run_dir = Path(audit.run_dir)
     run = json.loads((run_dir / "run.json").read_text())
     assert run["uploadedBy"] == "A. Auditor" and run["authMode"] == "interactive"
     assert (run_dir / "raw").is_dir() and (run_dir / "evidence" / "1.1.1.json").exists()
     assert not (run_dir.parents[2] / "evil.json").exists() and not list(run_dir.parents[3].glob("evil.json"))
     s.close()
-    assert "161 van 161" in env.get(r.headers["location"]).text
+    assert "160 van 160" in env.get(r.headers["location"]).text
     assert "audit.uploaded" in env.get("/log").text
     r = env.post(f"/audits/{audit.id}/report", data={"csrf": csrf}, follow_redirects=False)
     assert r.status_code == 303

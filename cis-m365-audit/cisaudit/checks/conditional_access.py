@@ -1,7 +1,7 @@
 """Aanvullende Conditional Access-checks (sectie 5.2.2)."""
 from ..model import failed, passed
 from . import check
-from .entra import CIS_ADMIN_ROLES, covered_admin_roles, _all_apps, _all_users, _blocks, _cond, _enabled, _requires_mfa, _summary
+from .entra import CIS_ADMIN_ROLES, _all_apps, _all_users, _blocks, _cond, _enabled, _requires_mfa, _summary
 
 GLOBAL_ADMIN = "62e90394-69f5-4237-9190-012177145e10"
 PHISHING_RESISTANT = "00000000-0000-0000-0000-000000000004"
@@ -16,10 +16,13 @@ def _grant(p):
 
 
 def _admin_policies(pols, ok):
-    """Beleid(sregels) die samen alle CIS-beheerrollen dekken en aan ok(p) voldoen; anders []."""
-    m = [p for p in pols if ok(p) and covered_admin_roles(p)]
-    covered = set().union(*(covered_admin_roles(p) for p in m)) if m else set()
-    return m if covered >= set(CIS_ADMIN_ROLES) else []
+    """CIS: één beleid waarvan includeRoles de 15 beheerrollen bevat en dat aan ok(p) voldoet."""
+    return [p for p in pols if ok(p) and set(CIS_ADMIN_ROLES) <= set(_cond(p, "users", "includeRoles"))]
+
+
+def _builtin_is(p, value):
+    """builtInControls is precies [value]."""
+    return _grant(p) == [value]
 
 
 def _every_time(p):
@@ -30,7 +33,7 @@ def _every_time(p):
 def _result(matches, ok_text, fail_text, expected, all_policies):
     ev = {"matchingPolicies": [_summary(p) for p in matches], "enabledPolicyCount": len(all_policies)}
     if matches:
-        return passed(f"{ok_text}: {', '.join(p.get('displayName') for p in matches)}", expected=expected,
+        return passed(f"{ok_text}: {', '.join(str(p.get('displayName')) for p in matches)}", expected=expected,
                       actual=[p.get("displayName") for p in matches], evidence=ev)
     return failed(fail_text, expected=expected, actual=[], evidence=ev)
 
@@ -44,19 +47,28 @@ def admin_signin_frequency(raw):
         f = s.get("signInFrequency") or {}
         b = s.get("persistentBrowser") or {}
         hours = (f.get("value") or 0) * (24 if f.get("type") == "days" else 1)
-        freq_ok = f.get("isEnabled") and (f.get("frequencyInterval") == "everyTime" or 0 < hours <= 4)
+        freq_ok = f.get("isEnabled") and (f.get("frequencyInterval") == "everyTime" or
+                                          (f.get("frequencyInterval") == "timeBased" and 0 < hours <= 4))
         return _all_apps(p) and freq_ok and b.get("isEnabled") and b.get("mode") == "never"
-    return _result(_admin_policies(pols, ok), "Sessiebeperking voor beheerders", "Geen beleid met aanmeldingsfrequentie (max. 4 uur) en niet-persistente browsersessie voor alle 15 CIS-beheerrollen",
-                   "CA-beleid voor de 15 CIS-beheerrollen: signInFrequency <= 4 uur en persistentBrowser = never", pols)
+    return _result(_admin_policies(pols, ok), "Sessiebeperking voor beheerders", "Geen beleid met aanmeldingsfrequentie (max. 4 uur) en niet-persistente browsersessie voor de 15 CIS-beheerrollen",
+                   "CA-beleid: includeRoles bevat de 15 CIS-beheerrollen, alle resources, signInFrequency everyTime of maximaal 4 uur, persistentBrowser = never", pols)
 
 
 @check("5.2.2.5")
 def admin_phishing_resistant(raw):
     pols = _policies(raw)
-    m = _admin_policies(pols, lambda p: _all_apps(p) and
-                        ((p.get("grantControls") or {}).get("authenticationStrength") or {}).get("id") == PHISHING_RESISTANT)
-    return _result(m, "Phishingbestendige MFA voor beheerders", "Geen beleid dat phishingbestendige MFA afdwingt voor alle 15 CIS-beheerrollen",
-                   "CA-beleid voor de 15 CIS-beheerrollen met authenticatiesterkte 'Phishing-resistant MFA'", pols)
+    allowed = {"windowsHelloForBusiness", "fido2", "x509CertificateMultiFactor"}
+
+    def ok(p):
+        strength = (p.get("grantControls") or {}).get("authenticationStrength") or {}
+        combos = set(strength.get("allowedCombinations") or [])
+        if not combos and strength.get("id") == PHISHING_RESISTANT:
+            combos = allowed  # ingebouwde sterkte 'Phishing-resistant MFA' (oudere runs zonder allowedCombinations)
+        return _all_apps(p) and bool(strength.get("id")) and bool(combos) and combos <= allowed
+    m = _admin_policies(pols, ok)
+    return _result(m, "Phishingbestendige MFA voor beheerders", "Geen beleid dat phishingbestendige MFA afdwingt voor de 15 CIS-beheerrollen",
+                   "CA-beleid: includeRoles bevat de 15 CIS-beheerrollen, alle resources, authenticatiesterkte met alleen "
+                   "windowsHelloForBusiness, fido2 of x509CertificateMultiFactor", pols)
 
 
 @check("5.2.2.6")
@@ -82,14 +94,17 @@ def signin_risk_policy(raw):
 @check("5.2.2.8")
 def signin_risk_block(raw):
     pols = _policies(raw)
-    m = [p for p in pols if _all_users(p) and _all_apps(p) and _blocks(p)
-         and {"high", "medium"} <= set((p.get("conditions") or {}).get("signInRiskLevels") or [])]
+    m = [p for p in pols if _all_users(p) and _all_apps(p) and not _cond(p, "applications", "excludeApplications")
+         and _builtin_is(p, "block") and {"high", "medium"} <= set((p.get("conditions") or {}).get("signInRiskLevels") or [])]
     return _result(m, "Aanmeldingen met gemiddeld/hoog risico worden geblokkeerd", "Geen beleid dat aanmeldrisico gemiddeld en hoog blokkeert",
-                   "CA-beleid voor alle gebruikers dat signInRiskLevels medium + high blokkeert", pols)
+                   "CA-beleid voor alle gebruikers, alle resources zonder uitsluitingen, signInRiskLevels medium + high, blokkeren", pols)
 
 
 def _requires_managed(p):
-    return bool({"compliantDevice", "domainJoinedDevice"} & set(_grant(p)))
+    # CIS: compliantDevice vereist, verder alleen optioneel domainJoinedDevice, operator OR
+    g = set(_grant(p))
+    return "compliantDevice" in g and g <= {"compliantDevice", "domainJoinedDevice"} and \
+        ((p.get("grantControls") or {}).get("operator") or "OR") == "OR"
 
 
 @check("5.2.2.9")
@@ -97,7 +112,7 @@ def managed_device_required(raw):
     pols = _policies(raw)
     m = [p for p in pols if _all_users(p) and _all_apps(p) and _requires_managed(p)]
     return _result(m, "Beheerd apparaat vereist", "Geen beleid dat een beheerd apparaat vereist voor alle gebruikers",
-                   "CA-beleid voor alle gebruikers en apps dat compliantDevice of domainJoinedDevice vereist", pols)
+                   "CA-beleid voor alle gebruikers en resources: compliantDevice vereist (optioneel ook domainJoinedDevice, operator OR)", pols)
 
 
 @check("5.2.2.10")
@@ -107,7 +122,7 @@ def managed_device_register_security_info(raw):
          and "urn:user:registersecurityinfo" in _cond(p, "applications", "includeUserActions")]
     return _result(m, "Beheerd apparaat vereist voor registratie van MFA-methoden",
                    "Geen beleid dat een beheerd apparaat vereist voor het registreren van beveiligingsgegevens",
-                   "CA-beleid op gebruikersactie 'registersecurityinfo' met compliantDevice of domainJoinedDevice", pols)
+                   "CA-beleid voor alle gebruikers op gebruikersactie 'registersecurityinfo': compliantDevice vereist (optioneel domainJoinedDevice, operator OR)", pols)
 
 
 def _flow_blocked(raw, method):
@@ -138,18 +153,27 @@ INTUNE_ENROLLMENT_APP = "d4ebce55-015a-49b5-a083-c84d1797ae8c"
 def intune_enrollment_every_time(raw):
     pols = _policies(raw)
     m = [p for p in pols if _all_users(p) and INTUNE_ENROLLMENT_APP in _cond(p, "applications", "includeApplications")
-         and ((p.get("sessionControls") or {}).get("signInFrequency") or {}).get("frequencyInterval") == "everyTime"]
-    return _result(m, "Herauthenticatie bij Intune-inschrijving", "Geen beleid met aanmeldingsfrequentie 'elke keer' voor Microsoft Intune Enrollment",
-                   "CA-beleid voor alle gebruikers op Microsoft Intune Enrollment met signInFrequency = everyTime", pols)
+         and _requires_mfa(p) and _every_time(p)]
+    return _result(m, "Herauthenticatie bij Intune-inschrijving", "Geen beleid met MFA en aanmeldingsfrequentie 'elke keer' voor Microsoft Intune Enrollment",
+                   "CA-beleid voor alle gebruikers op Microsoft Intune Enrollment met MFA of authenticatiesterkte en signInFrequency = everyTime", pols)
 
 
 @check("5.2.2.13")
 def periodic_reauth(raw):
     pols = _policies(raw)
-    m = [p for p in pols if _all_users(p) and _all_apps(p)
-         and ((p.get("sessionControls") or {}).get("signInFrequency") or {}).get("isEnabled")]
-    res = _result(m, "Periodieke herauthenticatie", "Geen beleid met aanmeldingsfrequentie voor alle gebruikers",
-                  "CA-beleid voor alle gebruikers en apps met signInFrequency (toets de waarde aan de CIS-PDF)", pols)
+
+    def hours(f):
+        return (f.get("value") or 0) * (24 if f.get("type") == "days" else 1)
+    m = []
+    for p in pols:
+        c = p.get("conditions") or {}
+        f = (p.get("sessionControls") or {}).get("signInFrequency") or {}
+        if not f.get("isEnabled") or c.get("signInRiskLevels") or c.get("userRiskLevels"):
+            continue  # CIS: beleid met risiconiveaus telt niet mee
+        if _all_users(p) and _all_apps(p) and f.get("frequencyInterval") == "timeBased" and 0 < hours(f) <= 7 * 24:
+            m.append(p)
+    res = _result(m, "Periodieke herauthenticatie", "Geen beleid met aanmeldingsfrequentie van maximaal 7 dagen voor alle gebruikers",
+                  "CA-beleid voor alle gebruikers en resources met periodieke herauthenticatie van maximaal 7 dagen", pols)
     if m:
         res.evidence["frequencies"] = {p.get("displayName"): (p.get("sessionControls") or {}).get("signInFrequency") for p in m}
     return res
@@ -167,31 +191,48 @@ def _loc_refs(p):
 @check("5.2.2.14")
 def trusted_named_locations(raw):
     locs = _locations(raw)
-    trusted = {i for i, l in locs.items() if l.get("isTrusted")}
-    pols = _policies(raw)
-    used = [p for p in pols if (lambda inc, exc: (inc | exc) & trusted or "AllTrusted" in (inc | exc))(*_loc_refs(p))]
-    ev = {"trustedLocations": [locs[i].get("displayName") for i in trusted], "policiesUsingThem": [p.get("displayName") for p in used]}
-    expected = "Minstens één vertrouwde benoemde locatie, gebruikt in een ingeschakeld CA-beleid"
-    if trusted and used:
-        return passed(f"{len(trusted)} vertrouwde locatie(s), gebruikt in {len(used)} beleid(sregel)s", expected=expected, actual=ev, evidence=ev)
-    return failed("Geen vertrouwde benoemde locaties in gebruik", expected=expected, actual=ev, evidence=ev)
+    good = [l for l in locs.values() if "ipNamedLocation" in (l.get("@odata.type") or "") and l.get("isTrusted")
+            and (l.get("ipRanges") or [])]
+    ev = {"trustedIpLocations": [{"displayName": l.get("displayName"), "ipRanges": len(l.get("ipRanges") or [])} for l in good]}
+    expected = "Minstens één benoemde IP-locatie met isTrusted = true en minstens één IP-bereik"
+    if good:
+        return passed(f"{len(good)} vertrouwde IP-locatie(s): {', '.join(str(l.get('displayName') or l.get('id')) for l in good)}",
+                      expected=expected, actual=ev, evidence=ev)
+    return failed("Geen vertrouwde benoemde IP-locatie met IP-bereiken", expected=expected, actual=ev, evidence=ev)
 
 
 @check("5.2.2.15")
 def geo_block(raw):
     locs = _locations(raw)
-    countries = {i for i, l in locs.items() if "countryNamedLocation" in (l.get("@odata.type") or "")}
+    trusted = {i for i, l in locs.items() if l.get("isTrusted")}
+    untrusted = set(locs) - trusted
     pols = _policies(raw)
-    m = [p for p in pols if _all_users(p) and _blocks(p) and (lambda inc, exc: (inc | exc) & countries)(*_loc_refs(p))]
-    res = _result(m, "Toegang vanuit niet-toegestane landen wordt geblokkeerd", "Geen beleid dat toegang op basis van land blokkeert",
-                  "CA-beleid voor alle gebruikers dat blokkeert op basis van een landenlocatie", pols)
-    res.evidence["countryLocations"] = {locs[i].get("displayName"): locs[i].get("countriesAndRegions") for i in countries}
+    m = []
+    for p in pols:
+        inc, exc = _loc_refs(p)
+        if (_all_users(p) and _all_apps(p) and _builtin_is(p, "block") and inc & untrusted
+                and ("AllTrusted" in exc or exc & trusted)):
+            m.append(p)
+    res = _result(m, "Toegang vanaf niet-vertrouwde locaties wordt geblokkeerd", "Geen beleid dat niet-vertrouwde locaties blokkeert met uitsluiting van vertrouwde locaties",
+                  "CA-beleid voor alle gebruikers en resources: includeLocations bevat een niet-vertrouwde locatie, "
+                  "excludeLocations = AllTrusted of een vertrouwde locatie, blokkeren", pols)
+    res.evidence["locations"] = {l.get("displayName"): {"trusted": bool(l.get("isTrusted")), "type": l.get("@odata.type")} for l in locs.values()}
     return res
+
+
+TOKEN_APPS = {"00000002-0000-0ff1-ce00-000000000000": "Office 365 Exchange Online",
+              "00000003-0000-0ff1-ce00-000000000000": "Office 365 SharePoint Online",
+              "cc15fd57-2c6c-4117-a88c-83b1d56b4bbe": "Microsoft Teams Services"}
 
 
 @check("5.2.2.16")
 def token_protection(raw):
     pols = _policies(raw)
-    m = [p for p in pols if ((p.get("sessionControls") or {}).get("secureSignInSession") or {}).get("isEnabled")]
-    return _result(m, "Token Protection afgedwongen", "Geen beleid dat Token Protection afdwingt",
-                   "CA-beleid met sessiebesturing 'Require token protection for sign-in sessions'", pols)
+    m = [p for p in pols if ((p.get("sessionControls") or {}).get("secureSignInSession") or {}).get("isEnabled")
+         and _cond(p, "users", "includeUsers") not in ([], ["None"])
+         and set(TOKEN_APPS) <= set(_cond(p, "applications", "includeApplications"))
+         and "windows" in (((p.get("conditions") or {}).get("platforms") or {}).get("includePlatforms") or [])
+         and (p.get("conditions") or {}).get("clientAppTypes") == ["mobileAppsAndDesktopClients"]]
+    return _result(m, "Token Protection afgedwongen", "Geen beleid dat Token Protection afdwingt volgens CIS",
+                   "CA-beleid met Token Protection voor Exchange Online, SharePoint Online en Teams Services, platform Windows, "
+                   "client-apps alleen 'Mobile apps and desktop clients'", pols)

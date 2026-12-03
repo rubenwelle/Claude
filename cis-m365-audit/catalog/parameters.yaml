@@ -1,16 +1,27 @@
 # Instelbare normwaarden voor de checks.
-# Controleer deze tegen de CIS-PDF (v7.0.0) en pas ze hier aan; de checks lezen ze bij elke run.
+# Nagelopen tegen de tekst van CIS v7.0.0; de checks lezen ze bij elke run.
 
-# 2.1.11 Uitgebreide lijst met te blokkeren bijlagetypen (anti-malwarebeleid, FileTypes)
-blocked_attachment_types: [
-  ace, ade, adp, ani, apk, app, appinstaller, appx, appxbundle, arj, asp, aspx, bas, bat, bin, cab, chm, cmd, com, cpl,
-  crt, csh, daa, deb, der, dex, diagcab, dll, dmg, docm, dot, dotm, elf, exe, fxp, gadget, grp, hlp, hta, htc, img,
-  inf, ins, iqy, iso, isp, its, jar, jnlp, js, jse, ksh, lha, lib, library-ms, lnk, lzh, mad, maf, mag, mam, maq, mar,
-  mas, mat, mau, mav, maw, mcf, mda, mdb, mde, mdt, mdw, mdz, msc, msh, msh1, msh2, mshxml, msh1xml, msh2xml, msi,
-  msix, msixbundle, msp, mst, nsh, obj, one, onepkg, ops, osd, pcd, pif, pl, plg, prf, prg, ps1, ps1xml, ps2, ps2xml,
-  psc1, psc2, pst, py, pyc, pyo, pyw, pyz, pyzw, rar, reg, rev, scf, scr, sct, settingcontent-ms, shb, shs, slk, svg,
-  sys, tar, tgz, tmp, uif, url, vb, vbe, vbs, vhd, vhdx, vsmacros, vsw, vxd, webpnp, ws, wsc, wsf, wsh, xbap, xll, xnk,
-  xz, z
+# CIS v7.0.0 2.1.11: lijst uit het auditscript ($AttachExts, 186 extensies). Slagen: een beleid met meer dan
+# 120 typen, ingeschakelde regel, EnableFileFilter = True en minder dan [int](186 * 0.1) = 19 ontbrekende typen.
+comprehensive_attachment_types: [
+  7z, a3x, ace, ade, adp, ani, apk, app, appinstaller, applescript, application, appref-ms, appx, appxbundle,
+  arj, asd, asx, bas, bat, bgi, bz2, cab, chm, cmd, com, cpl, crt, cs, csh, daa, dbf, dcr, deb,
+  desktopthemepackfile, dex, diagcab, dif, dir, dll, dmg, doc, docm, dot, dotm, elf, eml, exe, fxp, gadget,
+  gz, hlp, hta, htc, htm, html, hwpx, ics, img, inf, ins, iqy, iso, isp, jar, jnlp, js, jse, kext, ksh, lha,
+  lib, library, library-ms, lnk, lzh, macho, mam, mda, mdb, mde, mdt, mdw, mdz, mht, mhtml, mof, msc, msi,
+  msix, msp, msrcincident, mst, ocx, odt, ops, oxps, pcd, pif, plg, pot, potm, ppa, ppam, ppkg, pps, ppsm,
+  ppt, pptm, prf, prg, ps1, ps11, ps11xml, ps1xml, ps2, ps2xml, psc1, psc2, pub, py, pyc, pyo, pyw, pyz, pyzw,
+  rar, reg, rev, rtf, scf, scpt, scr, sct, searchConnector-ms, service, settingcontent-ms, sh, shb, shs, shtm,
+  shtml, sldm, slk, so, spl, stm, svg, swf, sys, tar, theme, themepack, timer, uif, url, uue, vb, vbe, vbs,
+  vhd, vhdx, vxd, wbk, website, wim, wiz, ws, wsc, wsf, wsh, xla, xlam, xlc, xll, xlm, xls, xlsb, xlsm, xlt,
+  xltm, xlw, xnk, xps, xsl, xz, z
+]
+
+# CIS v7.0.0 2.1.2: standaardlijst van 53 typen (sectie Default Value) die het Default-beleid minimaal moet bevatten
+common_attachment_types: [
+  ani, apk, app, appx, arj, bat, cab, cmd, com, deb, dex, dll, docm, elf, exe, hta, img, iso, jar, jnlp, kext,
+  lha, lib, library, lnk, lzh, macho, msc, msi, msix, msp, mst, pif, ppa, ppam, reg, rev, scf, scr, sct, sys,
+  uif, vb, vbe, vbs, vxd, wsc, wsf, wsh, xll, xz, z, ace
 ]
 
 # 6.1.2 Vereiste mailbox-auditacties
@@ -23,7 +34,7 @@ mailbox_audit_actions:
                SoftDelete, Update, UpdateCalendarDelegation, UpdateFolderPermissions, UpdateInboxRules]
 
 # Drempelwaarden
-max_devices_per_user: 20            # 5.1.4.2 (CIS: 20 of minder)
+max_devices_per_user: 10            # 5.1.4.2 (CIS v7.0.0: 10 of minder)
 max_app_secret_lifetime_days: 180   # 5.1.5.4
 max_app_cert_lifetime_days: 180     # 5.1.5.6
 lockout_threshold_max: 10           # 5.2.3.8
@@ -40,16 +51,18 @@ max_permanent_global_admins: 2      # 5.3.1 (break-glass-accounts mogen permanen
 #   restricted = uit, of alleen aan voor specifieke beveiligingsgroepen
 #   disabled   = uit
 #   enabled    = aan
+#   publish_to_web = uit, of aan met createP2w = false en specifieke beveiligingsgroepen (9.1.4)
+# settingName = naam uit de Fabric-API zoals CIS v7.0.0 die noemt (daarop wordt gezocht; titel als terugval)
 fabric_settings:
-  "9.1.1":  {title: "Guest users can access Microsoft Fabric", expect: restricted}
-  "9.1.2":  {title: "Users can invite guest users to collaborate through item sharing and permissions", expect: restricted}
-  "9.1.3":  {title: "Guest users can browse and access Fabric content", expect: restricted}
-  "9.1.4":  {title: "Publish to web", expect: restricted}
-  "9.1.5":  {title: "Interact with and share R and Python visuals", expect: disabled}
-  "9.1.6":  {title: "Allow users to apply sensitivity labels for content", expect: enabled}
-  "9.1.7":  {title: "Allow shareable links to grant access to everyone in your organization", expect: restricted}
-  "9.1.8":  {title: "External data sharing", expect: restricted}
-  "9.1.9":  {title: "Block ResourceKey Authentication", expect: enabled}
-  "9.1.10": {title: "Service principals can use Fabric APIs", expect: restricted}
-  "9.1.11": {title: "Allow service principals to create and use profiles", expect: restricted}
-  "9.1.12": {title: "Service principals can create workspaces, connections, and deployment pipelines", expect: restricted}
+  "9.1.1":  {settingName: AllowGuestUserToAccessSharedContent, title: "Guest users can access Microsoft Fabric", expect: restricted}
+  "9.1.2":  {settingName: ExternalSharingV2, title: "Users can invite guest users to collaborate through item sharing and permissions", expect: restricted}
+  "9.1.3":  {settingName: ElevatedGuestsTenant, title: "Guest users can browse and access Fabric content", expect: restricted}
+  "9.1.4":  {settingName: PublishToWeb, title: "Publish to web", expect: publish_to_web}
+  "9.1.5":  {settingName: RScriptVisual, title: "Interact with and share R and Python visuals", expect: disabled}
+  "9.1.6":  {settingName: EimInformationProtectionEdit, title: "Allow users to apply sensitivity labels for content", expect: enabled}
+  "9.1.7":  {settingName: ShareLinkToEntireOrg, title: "Allow shareable links to grant access to everyone in your organization", expect: restricted}
+  "9.1.8":  {settingName: EnableDatasetInPlaceSharing, title: "External data sharing", expect: restricted}
+  "9.1.9":  {settingName: BlockResourceKeyAuthentication, title: "Block ResourceKey Authentication", expect: enabled}
+  "9.1.10": {settingName: ServicePrincipalAccessPermissionAPIs, title: "Service principals can use Fabric APIs", expect: restricted}
+  "9.1.11": {settingName: AllowServicePrincipalsCreateAndUseProfiles, title: "Allow service principals to create and use profiles", expect: restricted}
+  "9.1.12": {settingName: ServicePrincipalAccessGlobalAPIs, title: "Service principals can create workspaces, connections, and deployment pipelines", expect: restricted}
