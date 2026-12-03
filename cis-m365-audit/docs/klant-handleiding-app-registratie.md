@@ -71,6 +71,10 @@ als **Application permissions** (niet *Delegated*).
 | `OrgSettings-AppsAndServices.Read.All` | ja | Instellingen voor apps en services in het beheercentrum |
 | `OrgSettings-Forms.Read.All` | ja | Instellingen van Microsoft Forms |
 | `OnPremDirectorySynchronization.Read.All` | ja | Instellingen van directorysynchronisatie |
+| `User.Read.All` | ja | Gebruikers en hun rollen/licenties |
+| `Group.Read.All` | ja | Groepen |
+| `Application.Read.All` | ja | Service principals en apps |
+| `Policy.Read.AuthenticationMethod` | ja | Beleid voor verificatiemethoden |
 
 **Exchange Online** (*Add a permission > APIs my organization uses >* zoek
 `Office 365 Exchange Online` *> Application permissions*):

@@ -57,3 +57,5 @@ de portal (rotatie zonder onderbreking) of `-ReplaceCertificates`.
 3. In Entra > App registrations > *CIS Audit* > Branding & properties: logo, homepage, privacy- en
    voorwaarden-URL, publisher domain op jullie domein, en markeer de app als **verified publisher** (Partner ID).
 4. Per klant: stuur de toestemmingslink (of maak hem in de webapp) en `klant-onboarding.txt`.
+
+Welke Graph-rechten per CIS-control nodig zijn, en het bijbehorende `Connect-MgGraph`-commando: [graph-scopes-cis-v7.md](graph-scopes-cis-v7.md).
