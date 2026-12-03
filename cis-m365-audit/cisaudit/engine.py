@@ -13,6 +13,7 @@ from .checks import REGISTRY
 from .evidence import build_manifest, now_iso, sha256_file, write_json
 from .model import ERROR, FAIL, MANUAL, NOT_APPLICABLE, PASS, STATUS_NL, CheckResult
 from .rawdata import MissingDataset, RawData
+from .screenshot import render_evidence_png
 
 
 def load_json(path: Path, default=None):
@@ -66,7 +67,9 @@ def summarize(findings: list[dict], sections: dict[str, str]) -> dict:
             "failByRisk": {k: risk.get(k, 0) for k in ("Hoog", "Midden", "Laag")}}
 
 
-def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str] | None = None) -> dict:
+def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str] | None = None,
+                 screenshots: bool = True) -> dict:
+    """screenshots=True maakt naast evidence/<id>.json ook evidence/<id>.png (terminalweergave)."""
     run_dir = Path(run_dir)
     catalog = catalog or load_catalog()
     run_info = load_json(run_dir / "run.json", {})
@@ -96,6 +99,13 @@ def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str
         }
         ev_rel = f"evidence/{control.id}.json"
         ev_hash = write_json(run_dir / ev_rel, evidence_doc)
+        img_rel = img_hash = None
+        png = run_dir / "evidence" / f"{control.id}.png"
+        if png.exists():
+            png.unlink()  # nooit een verouderde afbeelding laten staan
+        if screenshots and result.status != MANUAL:
+            render_evidence_png(evidence_doc, ev_rel, ev_hash, png)
+            img_rel, img_hash = f"evidence/{control.id}.png", sha256_file(png)
         findings.append({
             "id": control.id,
             "title": control.title,
@@ -116,6 +126,8 @@ def evaluate_run(run_dir: Path, catalog: Catalog | None = None, levels: list[str
             "manualInstructions": control.manual_nl,
             "evidenceFile": ev_rel,
             "evidenceSha256": ev_hash,
+            "evidenceImage": img_rel,
+            "evidenceImageSha256": img_hash,
             "datasets": datasets,
         })
 

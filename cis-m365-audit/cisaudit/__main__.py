@@ -28,6 +28,7 @@ def main(argv=None) -> int:
     e.add_argument("run_dir", type=Path)
     e.add_argument("--levels", nargs="+", choices=["L1", "L2"])
     e.add_argument("--catalog", type=Path)
+    e.add_argument("--no-screenshots", action="store_true", help="geen PNG-terminalweergave per control maken")
     sub.add_parser("review-export").add_argument("run_dir", type=Path)
     ri = sub.add_parser("review-import")
     ri.add_argument("run_dir", type=Path)
@@ -36,6 +37,7 @@ def main(argv=None) -> int:
     r.add_argument("run_dir", type=Path)
     r.add_argument("--final", action="store_true", help="weiger als er nog controls onbeoordeeld zijn")
     r.add_argument("--template", type=Path, help="Word-sjabloon (.docx) met eigen huisstijl")
+    r.add_argument("--no-screenshots", action="store_true", help="geen terminal-screenshots in het Word-rapport")
     sub.add_parser("verify").add_argument("run_dir", type=Path)
     c = sub.add_parser("catalog")
     c.add_argument("--catalog", type=Path)
@@ -43,7 +45,7 @@ def main(argv=None) -> int:
 
     if a.cmd == "evaluate":
         cat = load_catalog(a.catalog) if a.catalog else load_catalog()
-        doc = evaluate_run(a.run_dir, cat, a.levels)
+        doc = evaluate_run(a.run_dir, cat, a.levels, screenshots=not a.no_screenshots)
         o = doc["summary"]["overall"]
         print(f"{o['total']} controls: {o['pass']} voldoet, {o['fail']} voldoet niet, {o['manual']} handmatig, "
               f"{o['notApplicable']} n.v.t., {o['error']} fout")
@@ -59,7 +61,7 @@ def main(argv=None) -> int:
         print(f"{len(rv['items'])} controls beoordeeld, {len(rv['unreviewed'])} nog open")
     elif a.cmd == "report":
         try:
-            res = build_report(a.run_dir, final=a.final, template=a.template)
+            res = build_report(a.run_dir, final=a.final, template=a.template, screenshots=not a.no_screenshots)
         except ReportNotFinal as ex:
             print(f"Geen definitief rapport: {ex}", file=sys.stderr)
             return 3

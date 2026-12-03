@@ -174,6 +174,8 @@ def test_full_flow(env):
     assert env.get(f"/audits/{aid}/files/..%2F..%2F..%2Fsecret.key").status_code == 404
     assert env.get(f"/audits/{aid}/files/../../secret.key").status_code in (404, 422)
     assert env.get(f"/audits/{aid}/files/evidence/1.1.1.json").json()["control"]["id"] == "1.1.1"
+    r = env.get(f"/audits/{aid}/files/evidence/6.2.1.png")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.headers["content-disposition"].startswith("inline")
 
     # overzicht en logboek
     assert "Contoso BV" in env.get("/").text

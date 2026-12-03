@@ -527,7 +527,8 @@ def audit_file(aid: int, path: str, sess=Depends(current), db=Depends(get_db)):
     target = (root / path).resolve()
     if root not in target.parents or not target.is_file():
         raise HTTPException(404)
-    return FileResponse(target, filename=target.name)
+    inline = target.suffix.lower() in (".png", ".json")  # bewijs in de browser tonen i.p.v. downloaden
+    return FileResponse(target, filename=target.name, content_disposition_type="inline" if inline else "attachment")
 
 
 @app.get("/audits/{aid}/verify", response_class=HTMLResponse)
