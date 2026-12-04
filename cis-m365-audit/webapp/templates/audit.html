@@ -38,8 +38,11 @@
   <span class="muted">{{ shown }} van {{ total }}</span>
 </form>
 {% if not a.final_report_at and unreviewed %}
+{% set scope = (" in onderdeel " ~ filters.section) if filters.section else "" %}
 <form method="post" action="/audits/{{ a.id }}/accept-suggestions" class="inline"><input type="hidden" name="csrf" value="{{ csrf }}">
-  <button data-confirm="Voor alle nog open controls met status Voldoet of N.v.t. het voorstel overnemen, op jouw naam?">Voorstel overnemen voor alle 'Voldoet' en 'N.v.t.'</button></form>
+  <input type="hidden" name="section" value="{{ filters.section }}">
+  <button name="which" value="ok" data-confirm="Voor alle nog open controls{{ scope }} met status Voldoet of N.v.t. het voorstel overnemen, op jouw naam?">Voorstel overnemen voor alle 'Voldoet' en 'N.v.t.'{{ scope }}</button>
+  <button name="which" value="fail" data-confirm="Alle nog open controls{{ scope }} die automatisch 'Voldoet niet' zijn goedkeuren als 'Voldoet niet', met het risico uit de catalogus, op jouw naam?">Alle 'Voldoet niet' goedkeuren{{ scope }}</button></form>
 {% endif %}
 
 {% set back = '/audits/' ~ a.id ~ '?' ~ ('status=' ~ filters.status ~ '&section=' ~ filters.section ~ '&risk=' ~ filters.risk ~ '&open=' ~ filters.open ~ '&q=' ~ filters.q) %}

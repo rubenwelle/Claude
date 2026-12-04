@@ -161,7 +161,21 @@ def test_full_flow(env):
     assert env.post(f"/audits/{aid}/report", data={"csrf": csrf}).status_code in (404, 405)
 
     env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf})
+    from cisaudit.review import merged_findings
+    _, its, _ = merged_findings(Path(audit.run_dir))
+    fails = {i["id"]: i for i in its if i["status"] == "FAIL" and i["id"] != "1.1.1"}
+    assert fails and env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf, "which": "x"}).status_code == 400
+    r = env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf, "which": "fail", "section": "1"},
+                 follow_redirects=False)
+    assert r.headers["location"].endswith("?section=1")
     rv = json.loads(review_file.read_text())
+    assert all((c in rv["items"]) == (f["section"] == "1") for c, f in fails.items())
+    env.post(f"/audits/{aid}/accept-suggestions", data={"csrf": csrf, "which": "fail"})
+    rv = json.loads(review_file.read_text())
+    assert all(rv["items"][c]["verdict"] == "Voldoet niet" for c in fails)
+    assert rv["items"]["1.1.1"]["comment"] == "Jan is synced"
+    _, its, _ = merged_findings(Path(audit.run_dir))
+    assert all(i["finalRisk"] == i["impact"] for i in its if i["id"] in fails)
     open_ids = rv["unreviewed"]
     assert "1.1.3" in rv["items"] and open_ids
     for cid_ in open_ids:

@@ -507,24 +507,32 @@ def review_save(request: Request, aid: int, control_id: str, verdict: str = Form
 
 
 @app.post("/audits/{aid}/accept-suggestions")
-def review_accept(aid: int, csrf: str = Form(""), sess=Depends(current), db=Depends(get_db)):
-    """Neemt voor alle nog niet beoordeelde controls met status Voldoet of N.v.t. het voorstel over, op naam van de auditor."""
+def review_accept(aid: int, which: str = Form("ok"), section: str = Form(""), csrf: str = Form(""),
+                  sess=Depends(current), db=Depends(get_db)):
+    """Neemt voor alle nog niet beoordeelde controls het automatische resultaat over, op naam van de auditor.
+    which=ok: Voldoet en N.v.t.; which=fail: Voldoet niet (risico = impact uit de catalogus). Met section alleen dat
+    onderdeel. Handmatige controls en ontbrekende gegevens blijven altijd open."""
     check_csrf(sess, csrf)
     a = _audit(db, aid)
     if a.final_report_at:
         raise HTTPException(409, "Beoordeling is vergrendeld")
+    statuses = {"ok": ("PASS", "NOT_APPLICABLE"), "fail": ("FAIL",)}.get(which)
+    if not statuses:
+        raise HTTPException(400, "Onbekende keuze")
     _, items, _ = merged_findings(Path(a.run_dir))
     done = {r.control_id for r in a.reviews}
     n = 0
     for i in items:
-        if i["id"] not in done and i["status"] in ("PASS", "NOT_APPLICABLE"):
-            a.reviews.append(Review(audit_id=a.id, control_id=i["id"], verdict=SUGGEST[i["status"]], risk="-",
+        if i["id"] not in done and i["status"] in statuses and (not section or i["section"] == section):
+            a.reviews.append(Review(audit_id=a.id, control_id=i["id"], verdict=SUGGEST[i["status"]],
+                                    risk="-" if i["status"] != "FAIL" else None,
                                     comment="Automatisch resultaat overgenomen", reviewer=who(sess)))
             n += 1
-    log_action(db, who(sess), "review.accepted_suggestions", f"audit {a.id}: {n} controls", a.customer_id)
+    log_action(db, who(sess), "review.accepted_suggestions",
+               f"audit {a.id}: {n} controls ({which}{', onderdeel ' + section if section else ''})", a.customer_id)
     db.commit()
     sync_review_file(a)
-    return RedirectResponse(f"/audits/{a.id}", status_code=303)
+    return RedirectResponse(f"/audits/{a.id}" + (f"?section={section}" if section else ""), status_code=303)
 
 
 @app.post("/audits/{aid}/export")
