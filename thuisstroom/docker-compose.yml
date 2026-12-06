@@ -8,9 +8,13 @@ services:
     environment:
       TZ: Europe/Amsterdam
     ports:
-      - "8000:8000"
+      - "${TS_PORT:-8002}:${TS_PORT:-8002}"
     volumes:
-      - ./data:/data
+      # Benoemd volume: Docker regelt de rechten, ook op Linux en Raspberry Pi.
+      - thuisstroom-data:/data
     # Alleen nodig met een P1-USB-kabel direct aan deze computer (Linux/Raspberry Pi):
     # devices:
     #   - /dev/ttyUSB0:/dev/ttyUSB0
+
+volumes:
+  thuisstroom-data:

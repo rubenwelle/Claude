@@ -21,7 +21,7 @@ cp .env.example .env        # staat standaard op nepdata
 docker compose up -d --build
 ```
 
-Open daarna <http://localhost:8000/docs>. Daar zie je alle endpoints en kun je
+Open daarna <http://localhost:8002/docs>. Daar zie je alle endpoints en kun je
 ze direct uitproberen. De nepdata volgt een realistische dag: zon overdag,
 meer verbruik 's avonds.
 
@@ -40,7 +40,7 @@ Nieuwere Envoys (firmware 7 en hoger) vragen een token. Kies één van twee:
 
 - **Automatisch (aanbevolen):** vul `TS_ENLIGHTEN_EMAIL` en `TS_ENLIGHTEN_PASSWORD`
   in (je Enphase-account). De app haalt het token zelf op, bewaart het in
-  `data/envoy_token.json` en vernieuwt het voordat het verloopt.
+  het datavolume (`envoy_token.json`) en vernieuwt het voordat het verloopt.
 - **Handmatig:** log in op <https://entrez.enphaseenergy.com>, vraag een token
   aan voor je gateway en zet het in `TS_ENVOY_TOKEN`. Dit token is ongeveer een
   jaar geldig.
@@ -81,14 +81,14 @@ Huisverbruik wordt berekend als *zon + afname − teruglevering*.
 
 ## Opslag
 
-Alles staat in `data/thuisstroom.db` (SQLite). Elke 10 seconden een meting,
+Alles staat in `thuisstroom.db` (SQLite) in het Docker-volume `thuisstroom-data`. Elke 10 seconden een meting,
 die na 14 dagen wordt opgeruimd. Minuutgemiddelden met tellerstanden blijven
 altijd bewaard; dat is ongeveer 30 MB per jaar. Door de tellerstanden is per
 uur exact bekend hoeveel kWh je afnam en terugleverde, wat nodig is om in stap 2
 en 3 met dynamische uurprijzen te rekenen. Dag-blokken lopen voorlopig van
 middernacht tot middernacht in UTC.
 
-Maak een back-up door de map `data/` te kopiëren.
+Maak een back-up met `docker compose cp thuisstroom:/data ./backup`.
 
 ## Raspberry Pi
 

@@ -4,7 +4,7 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     TS_DATA_DIR=/data \
-    TS_PORT=8000
+    TS_PORT=8002
 
 WORKDIR /app
 COPY requirements.txt .
@@ -19,8 +19,8 @@ RUN usermod -aG dialout thuisstroom
 USER thuisstroom
 
 VOLUME ["/data"]
-EXPOSE 8000
+EXPOSE 8002
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
+    CMD python -c "import os,sys,urllib.request; url='http://127.0.0.1:%s/api/health' % os.environ.get('TS_PORT', '8002'); sys.exit(0 if urllib.request.urlopen(url, timeout=4).status == 200 else 1)"
 
 CMD ["python", "-m", "app.main"]

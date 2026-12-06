@@ -60,7 +60,7 @@ class Settings:
         return cls(
             data_dir=Path(_env("TS_DATA_DIR", "./data")),
             host=_env("TS_HOST", "0.0.0.0"),
-            port=_env_int("TS_PORT", 8000),
+            port=_env_int("TS_PORT", 8002),
             sample_seconds=_env_float("TS_SAMPLE_SECONDS", 10),
             raw_retention_days=_env_int("TS_RAW_RETENTION_DAYS", 14),
             solar_source=(_env("TS_SOLAR_SOURCE", "mock") or "mock").lower(),

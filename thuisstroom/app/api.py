@@ -1,4 +1,4 @@
-"""HTTP-API. Open http://<host>:8000/docs voor een klikbaar overzicht."""
+"""HTTP-API. Open http://<host>:8002/docs voor een klikbaar overzicht."""
 
 from __future__ import annotations
 
