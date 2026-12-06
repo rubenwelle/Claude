@@ -1,0 +1,16 @@
+services:
+  thuisstroom:
+    build: .
+    image: thuisstroom:latest
+    container_name: thuisstroom
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TZ: Europe/Amsterdam
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    # Alleen nodig met een P1-USB-kabel direct aan deze computer (Linux/Raspberry Pi):
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0
