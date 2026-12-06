@@ -41,7 +41,16 @@ CREATE TABLE IF NOT EXISTS minutes (
     {", ".join(f"{c} REAL" for c in ALL_COLS)}
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS prices (
+    start INTEGER PRIMARY KEY,
+    "end" INTEGER NOT NULL,
+    market REAL,
+    market_vat REAL,
+    all_in REAL,
+    all_in_vat REAL
+);
 """
+PRICE_COLS = ["market", "market_vat", "all_in", "all_in_vat"]
 
 
 class Storage:
@@ -90,6 +99,21 @@ class Storage:
         row = self.snapshot_row(snap)
         async with self._lock:
             await asyncio.to_thread(self._insert, row)
+
+    def _insert_many(self, rows: list[dict]) -> None:
+        cols = ["ts"] + ALL_COLS
+        with self._db:
+            self._db.execute("BEGIN")
+            self._db.executemany(
+                f"INSERT OR REPLACE INTO samples ({', '.join(cols)}) "
+                f"VALUES ({', '.join('?' for _ in cols)})",
+                [[row.get(c) for c in cols] for row in rows],
+            )
+
+    async def add_many(self, snaps: list[Snapshot]) -> None:
+        rows = [self.snapshot_row(s) for s in snaps]
+        async with self._lock:
+            await asyncio.to_thread(self._insert_many, rows)
 
     def _rollup(self, until_ts: int) -> int:
         """Maak minuutgemiddelden voor alle volledige minuten tot ``until_ts``."""
@@ -152,8 +176,7 @@ class Storage:
 
         # Energie per blok = tellerstand einde blok - einde vorig blok.
         prev = self._db.execute(
-            f"SELECT {', '.join(COUNTER_COLS)} FROM minutes WHERE ts < ? "
-            "ORDER BY ts DESC LIMIT 1",
+            f"SELECT {', '.join(COUNTER_COLS)} FROM minutes WHERE ts < ? ORDER BY ts DESC LIMIT 1",
             (start - start % step,),
         ).fetchone()
         last = dict(prev) if prev else {}
@@ -179,12 +202,57 @@ class Storage:
             raise ValueError(f"Onbekende resolutie: {resolution}")
         return await asyncio.to_thread(self._history, start, end, resolution)
 
+    # ---- prijzen -----------------------------------------------------------
+
+    def _save_prices(self, points: list) -> None:
+        cols = ["start", '"end"'] + PRICE_COLS
+        with self._db:
+            self._db.execute("BEGIN")
+            self._db.executemany(
+                f"INSERT OR REPLACE INTO prices ({', '.join(cols)}) "
+                f"VALUES ({', '.join('?' for _ in cols)})",
+                [[p.start, p.end] + [getattr(p, c) for c in PRICE_COLS] for p in points],
+            )
+
+    async def save_prices(self, points: list) -> None:
+        async with self._lock:
+            await asyncio.to_thread(self._save_prices, points)
+
+    def _prices(self, start: int, end: int) -> list[dict]:
+        rows = self._db.execute(
+            f'SELECT start, "end", {", ".join(PRICE_COLS)} FROM prices '
+            "WHERE start >= ? AND start < ? ORDER BY start",
+            (start, end),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    async def prices(self, start: int, end: int) -> list[dict]:
+        return await asyncio.to_thread(self._prices, start, end)
+
+    def _price_coverage(self, start: int, end: int) -> int:
+        r = self._db.execute(
+            'SELECT COALESCE(SUM("end" - start), 0) FROM prices WHERE start >= ? AND start < ?',
+            (start, end),
+        ).fetchone()
+        return int(r[0])
+
+    async def price_coverage(self, start: int, end: int) -> int:
+        """Aantal seconden tussen ``start`` en ``end`` waarvoor een prijs bekend is."""
+        return await asyncio.to_thread(self._price_coverage, start, end)
+
+    def _has_samples(self) -> bool:
+        return self._db.execute("SELECT 1 FROM samples LIMIT 1").fetchone() is not None
+
+    async def has_samples(self) -> bool:
+        return await asyncio.to_thread(self._has_samples)
+
     def _stats(self) -> dict:
         s = self._db.execute("SELECT COUNT(*), MIN(ts), MAX(ts) FROM samples").fetchone()
         m = self._db.execute("SELECT COUNT(*), MIN(ts), MAX(ts) FROM minutes").fetchone()
         return {
             "samples": {"count": s[0], "first": s[1], "last": s[2]},
             "minutes": {"count": m[0], "first": m[1], "last": m[2]},
+            "prices": self._db.execute("SELECT COUNT(*) FROM prices").fetchone()[0],
             "db_bytes": self.path.stat().st_size if self.path.exists() else 0,
         }
 
