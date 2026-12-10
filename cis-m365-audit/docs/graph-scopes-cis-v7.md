@@ -38,13 +38,16 @@ Connect-MgGraph -Scopes "Directory.Read.All","User.Read.All","Group.Read.All","A
 "Graph-documentatie" = de control gebruikt alleen een Graph-URL zonder scope; het minst bevoegde
 leesrecht komt uit de Microsoft Graph-documentatie van dat endpoint.
 
-## Verschil met de interactieve modus van de tool (`interactive.graphScopes`, 17 scopes)
+## Verschil met de interactieve modus van de tool (`interactive.graphScopes`, 19 scopes)
 
-- **Ontbreekt in de 17:** `OnPremDirectorySynchronization.Read.All` (5.1.8.1), `Policy.Read.AuthenticationMethod`
-  (5.2.3.6; inhoudelijk al gedekt door `Policy.Read.All`) en `RoleAssignmentSchedule.Read.Directory` (5.3.1).
-- **Extra in de 17:** `RoleEligibilitySchedule.Read.Directory`: niet in de PDF, de tool gebruikt het om bij
+- Sinds 2026-12-10 zitten `OnPremDirectorySynchronization.Read.All` (5.1.8.1) en
+  `RoleAssignmentSchedule.Read.Directory` (5.3.1) in de lijst (was 17).
+- **Ontbreekt nog:** `Policy.Read.AuthenticationMethod` (5.2.3.6; inhoudelijk al gedekt door `Policy.Read.All`).
+- **Extra:** `RoleEligibilitySchedule.Read.Directory`: niet in de PDF, de tool gebruikt het om bij
   5.3.1 ook PIM-geschikte toewijzingen te tonen.
-- De lijst van de interactieve modus is niet gewijzigd.
+- 5.1.8.1 via Graph: volgens de Microsoft-documentatie is Global Administrator de enige rol waarmee dit
+  endpoint gedelegeerd gelezen kan worden. Met een Global Reader-account wordt 5.1.8.1 bij hybride tenants
+  handmatig.
 
 ## App-registratie (applicatierechten)
 
