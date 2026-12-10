@@ -55,6 +55,13 @@ class Settings:
     p1_tcp_port: int
     p1_poll_seconds: float
 
+    # Stroomprijzen en dashboard
+    price_source: str  # energyzero | mock | none
+    price_type: str  # market | market_vat | all_in | all_in_vat
+    price_markup: float  # extra euro per kWh bovenop price_type
+    timezone: str
+    mock_history_days: float
+
     @classmethod
     def from_env(cls) -> "Settings":
         return cls(
@@ -80,4 +87,9 @@ class Settings:
             p1_tcp_host=_env("TS_P1_TCP_HOST"),
             p1_tcp_port=_env_int("TS_P1_TCP_PORT", 8088),
             p1_poll_seconds=_env_float("TS_P1_POLL_SECONDS", 5),
+            price_source=(_env("TS_PRICE_SOURCE", "energyzero") or "energyzero").lower(),
+            price_type=(_env("TS_PRICE_TYPE", "all_in_vat") or "all_in_vat").lower(),
+            price_markup=_env_float("TS_PRICE_MARKUP", 0.0),
+            timezone=_env("TS_TIMEZONE", _env("TZ", "Europe/Amsterdam")),
+            mock_history_days=_env_float("TS_MOCK_HISTORY_DAYS", 14),
         )

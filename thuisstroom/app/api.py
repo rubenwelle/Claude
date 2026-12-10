@@ -6,18 +6,26 @@ import asyncio
 import json
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.collector import Collector
 from app.config import Settings
+from app.energy import daily_totals
+from app.prices import MockPrices, PriceService, build_price_source, price_at
 from app.sources import build_sources
 from app.sources.envoy import EnvoySource
+from app.sources.mock import MockSolarSource
 from app.storage import Storage
+
+STATIC_DIR = Path(__file__).parent / "static"
 
 Resolution = Literal["raw", "minute", "15min", "hour", "day"]
 
@@ -38,14 +46,42 @@ def _parse_time(value: str | None, default: float) -> int:
     return int(dt.timestamp())
 
 
-def create_app(settings: Settings | None = None, collector: Collector | None = None) -> FastAPI:
+def _parse_date(value: str | None, tz: ZoneInfo) -> date:
+    if not value:
+        return datetime.now(tz).date()
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise HTTPException(400, f"Ongeldige datum: {value} (gebruik JJJJ-MM-DD)") from exc
+
+
+def create_app(
+    settings: Settings | None = None,
+    collector: Collector | None = None,
+    prices: PriceService | None = None,
+) -> FastAPI:
     settings = settings or Settings.from_env()
+    tz = ZoneInfo(settings.timezone)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if collector is None:
             storage = Storage(settings.data_dir / "thuisstroom.db")
             solar, meter = build_sources(settings)
+            # Alleen nepdata? Verzin dan wat historie, zodat het dashboard meteen gevuld is.
+            if (
+                isinstance(solar, MockSolarSource)
+                and settings.p1_source == "mock"
+                and settings.mock_history_days > 0
+                and not await storage.has_samples()
+            ):
+                await storage.add_many(solar.house.backfill(settings.mock_history_days))
+                await storage.rollup()
+                if settings.price_source == "mock":
+                    mp = MockPrices(tz)
+                    today = datetime.now(tz).date()
+                    for i in range(int(settings.mock_history_days) + 2):
+                        await storage.save_prices(mp.day_points(today - timedelta(days=i)))
             col = Collector(
                 storage,
                 solar,
@@ -55,15 +91,26 @@ def create_app(settings: Settings | None = None, collector: Collector | None = N
                 sample_seconds=settings.sample_seconds,
                 raw_retention_days=settings.raw_retention_days,
             )
+            ps = PriceService(
+                storage,
+                build_price_source(settings.price_source, tz),
+                tz,
+                settings.price_type,
+                settings.price_markup,
+            )
             await col.start()
+            await ps.start()
             app.state.collector = col
+            app.state.prices = ps
             try:
                 yield
             finally:
+                await ps.stop()
                 await col.stop()
                 storage.close()
         else:
             app.state.collector = collector
+            app.state.prices = prices or PriceService(collector.storage, None, tz)
             yield
 
     app = FastAPI(
@@ -76,9 +123,52 @@ def create_app(settings: Settings | None = None, collector: Collector | None = N
     def col(request: Request) -> Collector:
         return request.app.state.collector
 
+    def price_service(request: Request) -> PriceService:
+        return request.app.state.prices
+
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
     @app.get("/", include_in_schema=False)
     async def root():
-        return RedirectResponse("/docs")
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/api/prices", summary="Dynamische stroomprijzen per kwartier (EUR/kWh)")
+    async def get_prices(
+        request: Request,
+        day: str | None = Query(None, alias="date", description="JJJJ-MM-DD; standaard vandaag"),
+        days: int = Query(2, ge=1, le=31, description="Aantal dagen vanaf date"),
+    ):
+        ps = price_service(request)
+        first = _parse_date(day, tz)
+        points: list[dict] = []
+        for i in range(days):
+            points += await ps.day(first + timedelta(days=i))
+        now_pts = await ps.points(int(time.time()) - 3600, int(time.time()) + 1)
+        return {
+            "date": first.isoformat(),
+            "days": days,
+            "unit": "EUR/kWh",
+            "timezone": settings.timezone,
+            "current": price_at(now_pts, int(time.time())),
+            **ps.describe(),
+            "points": points,
+        }
+
+    @app.get("/api/days", summary="Energie (kWh) en geschatte kosten per dag")
+    async def get_days(
+        request: Request,
+        end: str | None = Query(None, description="Laatste dag, JJJJ-MM-DD; standaard vandaag"),
+        days: int = Query(14, ge=1, le=366),
+    ):
+        last = _parse_date(end, tz)
+        first = last - timedelta(days=days - 1)
+        return {
+            "timezone": settings.timezone,
+            "price_type": price_service(request).price_type,
+            "days": await daily_totals(
+                col(request).storage, price_service(request), tz, first, days
+            ),
+        }
 
     @app.get("/api/health", summary="Draait de app en werken de bronnen?")
     async def health(request: Request):
@@ -108,7 +198,9 @@ def create_app(settings: Settings | None = None, collector: Collector | None = N
     @app.get("/api/history", summary="Historie, met energie (kWh) per blok")
     async def history(
         request: Request,
-        start: str | None = Query(None, description="ISO-tijd of unix-tijd; standaard 24 uur terug"),
+        start: str | None = Query(
+            None, description="ISO-tijd of unix-tijd; standaard 24 uur terug"
+        ),
         end: str | None = Query(None, description="ISO-tijd of unix-tijd; standaard nu"),
         resolution: Resolution = Query("minute"),
     ):
