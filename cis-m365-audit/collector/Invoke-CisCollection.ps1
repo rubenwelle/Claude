@@ -11,7 +11,12 @@
     status 'Fout bij ophalen' en moeten handmatig worden beoordeeld.
 
     Benodigde modules (eenmalig):
-      Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams, PnP.PowerShell -Scope CurrentUser
+      Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams -Scope CurrentUser
+      Install-Module PnP.PowerShell -Scope CurrentUser                              (app-registratie)
+      Install-Module Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser      (interactief, Windows)
+    Bij de start, vóór de eerste verbinding, wordt gecontroleerd of ze er zijn. Ontbreekt er een, dan
+    toont het script de Install-Module-opdrachten en vraagt of ze nu geïnstalleerd mogen worden;
+    daarna wordt elke module opnieuw gecontroleerd. Lukt dat niet, dan stopt het script.
 
     Draai eerst setup/Test-CisAuditAccess.ps1 om te controleren of de app alle rechten heeft.
 
@@ -49,7 +54,9 @@ param(
     [string] $TenantId,
     [string] $SpoAdminUrl,
     # Maximale duur per apart proces (Exchange, Teams, SharePoint); daarna wordt het gestopt en gaat de run door
-    [int] $SectionTimeoutMinutes = 15
+    [int] $SectionTimeoutMinutes = 15,
+    # Sla de controle op geïnstalleerde PowerShell-modules over (Start-CisAudit.ps1 heeft die al gedaan)
+    [switch] $SkipModuleCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,6 +69,12 @@ if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     if ($Account) { $cfg.account = $Account }
 }
 $isInteractive = $cfg.authMode -eq 'interactive'
+if (-not $OnlySection -and -not $SkipModuleCheck) {
+    if (-not (Test-CisRequiredModules -Interactive:$isInteractive -SkipExchange:$SkipExchange -SkipCompliance:$SkipCompliance `
+            -SkipTeams:$SkipTeams -SkipSharePoint:$SkipSharePoint)) {
+        throw 'Gestopt: niet alle benodigde PowerShell-modules zijn geïnstalleerd (zie hierboven). Los dit handmatig op en start het script opnieuw.'
+    }
+}
 if ($TenantId) { $cfg.tenantId = $TenantId }
 if ($SpoAdminUrl) { $cfg.spoAdminUrl = $SpoAdminUrl }
 $started = (Get-Date).ToUniversalTime()
