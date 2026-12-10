@@ -32,6 +32,12 @@ CIS_APP_ID=<app-id> python -m webapp serve      # http://localhost:8000
 python -m webapp worker                          # in een tweede terminal, voor audits
 ```
 
+## Gebruikershandleiding
+
+Voor het auditteam: [`docs/handleiding/gebruikershandleiding.md`](docs/handleiding/gebruikershandleiding.md)
+(script starten, run uploaden in de webapp, beoordelen en exporteren, met schermafbeeldingen). Word-versie maken:
+`node docs/handleiding/build-docx.js` (npm-pakket `docx`).
+
 ## Inhoud
 
 | Map / bestand | Wat |
