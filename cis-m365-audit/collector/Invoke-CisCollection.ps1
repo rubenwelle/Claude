@@ -60,7 +60,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$CollectorVersion = '0.5.1'
+$CollectorVersion = '0.5.2'
 Import-Module (Join-Path $PSScriptRoot 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') {
     $cfg = New-CisInteractiveConfig -TenantDomain $TenantDomain -Customer $Customer -Account $Account
@@ -407,10 +407,18 @@ Save-Dataset 'graph.adminForms' 'GET /beta/admin/forms' {
     Invoke-Graph '/beta/admin/forms' -Single
 }
 if ($isInteractive -and 'OnPremDirectorySynchronization.Read.All' -notin $grantedScopes) {
-    Skip-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' 'Niet opgevraagd in de interactieve modus (scope OnPremDirectorySynchronization.Read.All wordt niet gevraagd); beoordeel handmatig'
+    Skip-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' 'Geen toestemming voor scope OnPremDirectorySynchronization.Read.All (beheerder van de klant moet opnieuw toestemming geven, zie setup/Get-CisGraphConsentLink.ps1); beoordeel handmatig'
 } else {
     Save-Dataset 'graph.onPremisesSynchronization' 'GET /v1.0/directory/onPremisesSynchronization' {
         Invoke-Graph '/v1.0/directory/onPremisesSynchronization'
+    }
+    # Microsoft staat dit endpoint gedelegeerd alleen toe voor de rol Global Administrator; met Global Reader
+    # volgt Forbidden. Dat is geen fout van de run: 5.1.8.1 wordt dan handmatig (alleen relevant bij hybride).
+    $last = $log[$log.Count - 1]
+    if ($isInteractive -and -not $last.success -and "$($last.error)" -match 'Forbidden|Authorization_RequestDenied|403|Insufficient privileges') {
+        $last.skipped = $true
+        $last.error = "Geen toegang met dit account: Microsoft staat GET directory/onPremisesSynchronization alleen toe voor de rol Global Administrator ($($last.error)); beoordeel handmatig"
+        Write-Host '  [let op] graph.onPremisesSynchronization: alleen leesbaar met Global Administrator; 5.1.8.1 wordt handmatig' -ForegroundColor Yellow
     }
 }
 

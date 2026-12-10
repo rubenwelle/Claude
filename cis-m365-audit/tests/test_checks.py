@@ -770,3 +770,32 @@ def test_fabric_self_signup_keeps_behaviour(tmp_path, policy):
     with pytest.raises(MissingDataset):
         REGISTRY["9.1.1"](raw)
     assert raw.accessed == []
+
+
+def test_password_hash_sync_hybrid(tmp_path):
+    # CIS v7 5.1.8.1: GET directory/onPremisesSynchronization, features.passwordSyncEnabled is true (alleen hybride)
+    org = [{"onPremisesSyncEnabled": True}]
+    raw = make_raw(tmp_path, graph__organization=org,
+                   graph__onPremisesSynchronization=[{"features": {"passwordSyncEnabled": True}}])
+    assert REGISTRY["5.1.8.1"](raw).status == "PASS"
+    (tmp_path / "b").mkdir()
+    raw = make_raw(tmp_path / "b", graph__organization=org,
+                   graph__onPremisesSynchronization=[{"features": {"passwordSyncEnabled": False}}])
+    assert REGISTRY["5.1.8.1"](raw).status == "FAIL"
+    (tmp_path / "c").mkdir()
+    raw = make_raw(tmp_path / "c", graph__organization=[{"onPremisesSyncEnabled": None}])
+    assert REGISTRY["5.1.8.1"](raw).status == "NOT_APPLICABLE"
+
+
+def test_password_hash_sync_skipped_is_manual(tmp_path):
+    # Interactief met Global Reader: Microsoft geeft Forbidden, collector markeert de dataset als overgeslagen
+    from cisaudit.catalog import load_catalog
+    from cisaudit.engine import _run_control
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (raw_dir / "graph.organization.json").write_text(json.dumps({"data": [{"onPremisesSyncEnabled": True}]}))
+    log = {"datasets": [{"dataset": "graph.onPremisesSynchronization", "success": False, "skipped": True,
+                         "error": "alleen Global Administrator"}]}
+    control = load_catalog().get("5.1.8.1")
+    res = _run_control(control, RawData(raw_dir, log))
+    assert res.status == "MANUAL" and "Global Administrator" in res.summary

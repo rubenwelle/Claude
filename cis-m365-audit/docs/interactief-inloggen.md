@@ -66,18 +66,28 @@ Fabric/Power BI (9.1.x) wordt in deze modus niet opgehaald; beoordeel die contro
 
 ## Gevraagde Graph-scopes
 
-Precies deze gedelegeerde scopes worden gevraagd (lijst `interactive.graphScopes` in
+Precies deze 19 gedelegeerde scopes worden gevraagd (lijst `interactive.graphScopes` in
 `setup/permissions.json`, ook gebruikt voor de toestemmingslink):
 
 RoleManagement.Read.Directory, RoleManagementPolicy.Read.Directory, RoleEligibilitySchedule.Read.Directory,
 User.Read.All, Group.Read.All, Directory.Read.All, Domain.Read.All, Application.Read.All, Policy.Read.All,
 Policy.Read.DeviceConfiguration, DeviceManagementConfiguration.Read.All, DeviceManagementServiceConfig.Read.All,
 AccessReview.Read.All, AuditLog.Read.All, UserAuthenticationMethod.Read.All, OrgSettings-Forms.Read.All,
-OrgSettings-AppsAndServices.Read.All
+OrgSettings-AppsAndServices.Read.All, OnPremDirectorySynchronization.Read.All, RoleAssignmentSchedule.Read.Directory
 
-Gevolg: SharePointTenantSettings.Read.All en OnPremDirectorySynchronization.Read.All zitten er niet in.
-Daardoor krijgen 1.3.2 (idle session timeout), 7.2.1, 7.2.3, 7.2.5, 7.2.6 (SharePoint via Graph) en
-5.1.8.1 (password hash sync, alleen bij hybride) geen data; die worden handmatig beoordeeld.
+De laatste twee zijn op 2026-12-10 toegevoegd (CIS v7: 5.1.8.1 en 5.3.1). Heeft de beheerder van de klant
+eerder toestemming gegeven voor de 17 oude scopes, laat dan eenmalig opnieuw toestemming geven met de link
+van `setup/Get-CisGraphConsentLink.ps1`; anders meldt de collector die twee als ontbrekend.
+
+Gevolgen:
+
+- SharePointTenantSettings.Read.All zit er niet in. Daardoor krijgen 1.3.2 (idle session timeout), 7.2.1,
+  7.2.3, 7.2.5 en 7.2.6 (SharePoint via Graph) geen data; die worden handmatig beoordeeld.
+- 5.1.8.1 (password hash sync) geldt alleen bij hybride identiteit; zonder directorysynchronisatie is de
+  uitkomst N.v.t. Bij een hybride tenant leest Microsoft `directory/onPremisesSynchronization` gedelegeerd
+  alleen voor een account met de rol **Global Administrator**. Met Global Reader volgt "Forbidden"; de
+  collector markeert de dataset dan als overgeslagen en 5.1.8.1 wordt handmatig (CIS-UI: Entra ID >
+  Entra Connect > Connect Sync, zichtbaar voor Global Administrator of Hybrid Identity Administrator).
 
 
 ## Uitvoeren (Windows aanbevolen)
