@@ -113,4 +113,118 @@ function Get-CisGraphDelegatedScopes {
     @((Get-CisRequiredPermissions).interactive.graphScopes)
 }
 
-Export-ModuleMember -Function Get-CisAuditConfig, New-CisInteractiveConfig, Complete-CisAuditConfig, Get-CisGraphDelegatedScopes, Get-CisAuditCertificate, Get-CisAppToken, Get-CisTokenClaims, Get-CisRequiredPermissions
+function Test-CisRequiredModules {
+    <#
+    Controleert vóór de eerste verbinding (Graph, Exchange, Teams, SharePoint) of alle PowerShell-modules voor
+    deze run geïnstalleerd zijn. Ontbreekt er iets, dan toont de functie de Install-Module-opdrachten en vraagt of ze
+    nu geïnstalleerd mogen worden. Na het installeren wordt elke module opnieuw gezocht en in een apart pwsh-proces
+    geladen. Lukt dat niet, of kiest de auditor 'N', dan geeft de functie $false terug en stopt de aanroeper.
+    Interactief gebruikt SharePoint Microsoft.Online.SharePoint.PowerShell, met app-registratie PnP.PowerShell.
+    #>
+    param(
+        [switch] $Interactive,
+        [switch] $SkipExchange,
+        [switch] $SkipCompliance,
+        [switch] $SkipTeams,
+        [switch] $SkipSharePoint
+    )
+    $need = [System.Collections.Generic.List[object]]::new()
+    $need.Add(@{ Name = 'Microsoft.Graph.Authentication'; For = 'Microsoft Graph (Entra ID, Intune, Fabric)' })
+    if (-not ($SkipExchange -and $SkipCompliance)) {
+        $need.Add(@{ Name = 'ExchangeOnlineManagement'; For = 'Exchange Online en Security & Compliance' })
+    }
+    if (-not $SkipTeams) {
+        # Vanaf 7.9 kent Connect-MicrosoftTeams -DisableWAM; oudere versies loggen interactief vaak niet in
+        $need.Add(@{ Name = 'MicrosoftTeams'; For = 'Microsoft Teams'; Advised = $(if ($Interactive) { [version]'7.9' }) })
+    }
+    if (-not $SkipSharePoint) {
+        if ($Interactive) {
+            if ($IsWindows) {
+                $need.Add(@{ Name = 'Microsoft.Online.SharePoint.PowerShell'; For = 'SharePoint Online (interactief)'; WinPs = $true })
+            }
+        } else {
+            $need.Add(@{ Name = 'PnP.PowerShell'; For = 'SharePoint Online (app-registratie)' })
+        }
+    }
+
+    # Modules die in Windows PowerShell 5.1 met -Scope CurrentUser zijn geïnstalleerd, staan in een map die
+    # PowerShell 7 niet standaard doorzoekt; de SharePoint-module laadt de collector zo nodig via -UseWindowsPowerShell.
+    $winPsUserDir = if ($IsWindows) { Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'WindowsPowerShell' 'Modules' }
+    function Find-CisModule($m) {
+        $found = Get-Module -ListAvailable -Name $m.Name | Sort-Object Version -Descending | Select-Object -First 1
+        if ($found) { return $found.Version }
+        if ($m.WinPs -and $winPsUserDir -and (Test-Path (Join-Path $winPsUserDir $m.Name))) {
+            $v = Get-ChildItem (Join-Path $winPsUserDir $m.Name) -Directory -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.Name -as [version] } | Where-Object { $_ } | Sort-Object -Descending | Select-Object -First 1
+            return ($v ?? [version]'0.0')
+        }
+    }
+    function Get-CisInstallCommand($m, [switch] $Upgrade) {
+        $c = "Install-Module $($m.Name) -Scope CurrentUser -Repository PSGallery"
+        if ($Upgrade) { $c += ' -Force -AllowClobber' }
+        $c
+    }
+
+    Write-Host 'Controle PowerShell-modules (voordat er verbinding wordt gemaakt)'
+    $todo = @()
+    foreach ($m in $need) {
+        $v = Find-CisModule $m
+        if (-not $v) {
+            Write-Host ("  [ontbreekt] {0}  (nodig voor {1})" -f $m.Name, $m.For) -ForegroundColor Red
+            $todo += @{ M = $m; Upgrade = $false }
+        } elseif ($m.Advised -and $v -lt $m.Advised) {
+            Write-Host ("  [verouderd] {0} {1}: versie {2} of nieuwer nodig om in te loggen via het browservenster  ({3})" -f $m.Name, $v, $m.Advised, $m.For) -ForegroundColor Yellow
+            $todo += @{ M = $m; Upgrade = $true }
+        } else {
+            Write-Host ("  [ok]        {0} {1}" -f $m.Name, $v) -ForegroundColor Green
+        }
+    }
+    if (-not $todo) { return $true }
+
+    Write-Host ''
+    Write-Host 'Deze opdrachten zijn nodig:' -ForegroundColor Yellow
+    foreach ($t in $todo) { Write-Host "  $(Get-CisInstallCommand $t.M -Upgrade:$t.Upgrade)" }
+    # Zonder console (bijv. de webapp start pwsh met -NonInteractive) kan er niets gevraagd worden: dan niet installeren
+    try { $answer = Read-Host 'Nu installeren (alleen voor jouw gebruikersaccount, uit de PowerShell Gallery)? [J/N]' }
+    catch { $answer = 'N' }
+    if ($answer -notmatch '^\s*[jJyY]') {
+        Write-Host 'Niet geïnstalleerd. Voer de opdrachten hierboven zelf uit en start het script opnieuw.' -ForegroundColor Yellow
+        return $false
+    }
+
+    $failed = @()
+    foreach ($t in $todo) {
+        $m = $t.M
+        Write-Host "  Installeren: $($m.Name) ..."
+        try {
+            $ia = @{ Name = $m.Name; Scope = 'CurrentUser'; Repository = 'PSGallery'; Force = $true; ErrorAction = 'Stop' }
+            if ($t.Upgrade) { $ia.AllowClobber = $true }
+            Install-Module @ia
+        } catch {
+            Write-Host "    [fout] $($_.Exception.Message)" -ForegroundColor Red
+        }
+        # Verifiëren: is de module (in de juiste versie) te vinden en te laden? Laden gebeurt in een apart pwsh-proces,
+        # zodat de MSAL-versies van de modules niet in dit proces blijven hangen.
+        $v = Find-CisModule $m
+        $ok = $v -and -not ($m.Advised -and $v -lt $m.Advised)
+        if ($ok) {
+            $load = "Import-Module $($m.Name) -DisableNameChecking -ErrorAction Stop"
+            if ($m.WinPs) { $load = "try { $load } catch { Import-Module $($m.Name) -DisableNameChecking -UseWindowsPowerShell -ErrorAction Stop }" }
+            $out = & (Get-Process -Id $PID).Path -NoLogo -NoProfile -NonInteractive -Command "$load; 'CIS-MODULE-OK'" 2>&1
+            $ok = ($LASTEXITCODE -eq 0) -and ("$out" -match 'CIS-MODULE-OK')
+            if (-not $ok) { Write-Host "    [fout] laden mislukt: $(("$out" -split "`n")[0])" -ForegroundColor Red }
+        }
+        if ($ok) { Write-Host ("    [ok] {0} {1} geïnstalleerd en te laden" -f $m.Name, $v) -ForegroundColor Green }
+        else { $failed += $t }
+    }
+    if ($failed) {
+        Write-Host ''
+        Write-Host 'Deze module(s) konden niet worden geïnstalleerd. Los dit handmatig op (bijvoorbeeld in een nieuw pwsh-venster) en start het script opnieuw:' -ForegroundColor Red
+        foreach ($t in $failed) { Write-Host "  $($t.M.Name):  $(Get-CisInstallCommand $t.M -Upgrade:$t.Upgrade)" -ForegroundColor Red }
+        return $false
+    }
+    Write-Host 'Alle modules zijn geïnstalleerd en gecontroleerd.' -ForegroundColor Green
+    return $true
+}
+
+Export-ModuleMember -Function Test-CisRequiredModules, Get-CisAuditConfig, New-CisInteractiveConfig, Complete-CisAuditConfig, Get-CisGraphDelegatedScopes, Get-CisAuditCertificate, Get-CisAppToken, Get-CisTokenClaims, Get-CisRequiredPermissions

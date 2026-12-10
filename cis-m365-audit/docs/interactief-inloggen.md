@@ -88,6 +88,11 @@ Eenmalig de modules installeren (PowerShell 7):
 Install-Module Microsoft.Graph.Authentication, ExchangeOnlineManagement, MicrosoftTeams, Microsoft.Online.SharePoint.PowerShell -Scope CurrentUser
 ```
 
+Vergeten? `Start-CisAudit.ps1` controleert bij de start, nog vóór het inloggen bij Graph, of alle modules er zijn
+(en of MicrosoftTeams minstens 7.9 is). Ontbreekt er een, dan toont het de `Install-Module`-opdrachten en vraagt het
+of ze nu geïnstalleerd mogen worden. Daarna wordt elke module opnieuw gezocht en geladen; lukt dat niet, dan stopt
+het script met de opdracht die je handmatig moet uitvoeren.
+
 Daarna per klant:
 
 ```powershell

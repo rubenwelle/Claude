@@ -39,13 +39,23 @@ param(
     [switch] $SkipSharePoint,
     [switch] $SkipPreflight,
     [string] $CertificatePassword,
-    [int] $SectionTimeoutMinutes = 15
+    [int] $SectionTimeoutMinutes = 15,
+    # Sla de controle op geïnstalleerde PowerShell-modules over
+    [switch] $SkipModuleCheck
 )
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'collector' 'CisAudit.Common.psm1') -Force
 if ($PSCmdlet.ParameterSetName -eq 'Direct') { $Interactive = [switch]$true }
 elseif (-not $Interactive) { $Interactive = [switch]((Get-CisAuditConfig -Path $ConfigPath).authMode -eq 'interactive') }
 
+if (-not $SkipModuleCheck) {
+    $modulesOk = Test-CisRequiredModules -Interactive:$Interactive -SkipExchange:$SkipExchange -SkipCompliance:$SkipCompliance `
+        -SkipTeams:$SkipTeams -SkipSharePoint:$SkipSharePoint
+    if (-not $modulesOk) {
+        throw 'Gestopt: niet alle benodigde PowerShell-modules zijn geïnstalleerd (zie hierboven). Los dit handmatig op en start het script opnieuw.'
+    }
+    Write-Host ''
+}
 if ($Interactive) {
     Write-Host 'Interactieve modus: inloggen met een account van de klant, geen app-registratie. Pre-flight overgeslagen.' -ForegroundColor Cyan
 } elseif (-not $SkipPreflight) {
@@ -57,6 +67,7 @@ if ($Interactive) {
 $collect = @{
     OutputRoot = $OutputRoot; SkipTeams = $SkipTeams; SkipExchange = $SkipExchange
     SkipCompliance = $SkipCompliance; SkipSharePoint = $SkipSharePoint; SectionTimeoutMinutes = $SectionTimeoutMinutes
+    SkipModuleCheck = $true
 }
 if ($PSCmdlet.ParameterSetName -eq 'Direct') { $collect.TenantDomain = $TenantDomain; $collect.Customer = $Customer }
 else { $collect.ConfigPath = $ConfigPath }
